@@ -19,7 +19,7 @@
 ## 二、准备环境
 
 ```bash
-git clone <本仓库地址> && cd ai-数字人
+git clone https://github.com/micai1210/ai-digital-human.git && cd ai-digital-human
 
 # 两个 conda 环境（Python 版本沿用本机实测配置）
 conda create -n livetalking python=3.12 -y
