@@ -70,6 +70,25 @@ CUDA_VISIBLE_DEVICES=0 python app.py --model musetalk --avatar_id fusion_test \
 - 音频驱动：`POST /humanaudio` 上传 `.wav` → 绕过 TTS 单独验 whisper 特征侧；
 - 预期：出流稳定 **25 fps**，卡上常驻约 **11.2 GB** 显存，推理 64~94 fps。
 
+### 4. 弹幕问答与合规过滤
+
+`llm.py` 的 `llm_response` 已接入 `xianhu_rag.py`：问治病/假产地/卖惨质疑直接命中知识库标准话术（不需要 LLM API Key），常规问题检索 Top-2 资料拼进 Prompt，所有送 `put_msg_txt` 的文本先过极限词词表；LLM 不可用时用检索条目兜底播报。
+
+```bash
+# 配置（两个都不设也能跑：知识库走默认路径，拦截记录只写 livetalking.log）
+export XIANHU_KB_PATH=/绝对路径/xianhu_tea_rag_kb.json
+export XIANHU_COMPLIANCE_LOG=/tmp/xianhu_compliance.jsonl   # 答辩展示用的拦截日志
+
+# 单元测试（含原有 ASR 测试，无需 GPU）
+cd LiveTalking && python -m unittest discover -s tests -v
+
+# 服务起来后跑真实链路冒烟（需先按 WHEP 建会话）
+python tests/whep_smoke.py --text "富硒茶能防癌抗癌吗"     # 应命中 xianhu_kb_019 硬拦截
+python tests/whep_smoke.py --text "仙湖茶怎么泡最好喝"       # 应检索到 xianhu_kb_010
+```
+
+服务日志里核对 `[xianhu_rag] sensitive intent` / `[xianhu_rag] retrieve` / `[compliance] scene=` 三类记录。
+
 RTMP 推流需要真实平台地址，留到部署阶段再测。
 
 ## 四、启动离线视频线（Duix-Avatar）
@@ -128,10 +147,10 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 
 | 模块 | 落点 | 状态 |
 | --- | --- | --- |
-| 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/llm.py:45` `llm_response`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | 待开发（PLAN.md 第四节第 1 项） |
-| 离线批处理脚本 | 封装上文四个 API + 合规词表，输入文稿列表，输出 `.mp4` 目录 | 待开发（第 2 项） |
+| 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/xianhu_rag.py` + `LiveTalking/llm.py`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | **已接入**（17 个单测 + WHEP 实链路验证） |
+| 离线批处理脚本 | 封装上文四个 API + 合规词表，输入文稿列表，输出 `.mp4` 目录 | 下一步（PLAN.md 第四节第 2 项） |
 | 专属形象与音色 | `LiveTalking/avatars/musetalk/genavatar.py` 需 `models/face-parse-bisent/79999_iter.pth` 与 `resnet18-5c106cde.pth`；同一段视频同时用于 Duix-Avatar 注册 | 等队友素材 |
-| WHEP 冒烟脚本入库 | 当前临时脚本在 `/tmp/whep_smoke.py`、`/tmp/whep_audio.py`，应整理进 `tests/` | 待整理 |
+| WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
 
 ## 六、迁移到部署机的检查清单
 
@@ -139,5 +158,6 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 - [ ] 权重用脚本重新拉取，去掉所有指向开发机绝对路径的软链
 - [ ] `CUDA_VISIBLE_DEVICES` / `NVIDIA_VISIBLE_DEVICES`、端口、API Key 全部走环境变量或外置配置
 - [ ] 依赖锁死版本，尤其 `diffusers==0.30.2`、`transformers==4.46.2`
-- [ ] 用 `/whep` + `/human` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
+- [ ] 用 `python -m unittest discover -s tests -v` 与 `python tests/whep_smoke.py` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
+- [ ] 配好 `DASHSCOPE_API_KEY`（或 `ORCAROUTER_API_KEY`）并用 `--llm_provider` 选provider，验证常规弹幕走真实 LLM 的流式回答
 - [ ] RTMP 推流用真实平台地址验证（属于对外动作，需先确认）

@@ -4,6 +4,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 from utils.logger import logger
+from xianhu_rag import (
+    XianhuKB, SENTENCE_BREAK, build_messages, clean_for_speech, log_compliance, sanitize,
+)
 
 # Built-in LLM providers. Each exposes an OpenAI-compatible chat completions
 # endpoint; the active one is selected with --llm_provider (default: dashscope).
@@ -19,6 +22,15 @@ LLM_PROVIDERS = {
         "default_model": "orcarouter/auto",
     },
 }
+
+_kb = None
+
+
+def _get_kb() -> XianhuKB:
+    global _kb
+    if _kb is None:
+        _kb = XianhuKB()
+    return _kb
 
 
 def _llm_provider(opt) -> str:
@@ -42,8 +54,43 @@ def _llm_model(opt) -> str:
     return getattr(opt, 'llm_model', '') or cfg['default_model']
 
 
+def _emit(text, avatar_session, datainfo, scene: str) -> None:
+    """送 TTS 前的最后一道卡：毫秒级正则替换 + 拦截日志，不做二次 LLM 改写。"""
+    clean, hits = sanitize(text)
+    log_compliance(hits, scene)
+    avatar_session.put_msg_txt(clean, datainfo)
+
+
+def _speak(text, avatar_session, datainfo, scene: str) -> None:
+    """把一整段标准话术按标点切成短句播报，节奏与流式输出一致。"""
+    result = ""
+    for char in text:
+        result += char
+        if char in SENTENCE_BREAK and len(result) > 10:
+            logger.info(result)
+            _emit(result, avatar_session, datainfo, scene)
+            result = ""
+    if result:
+        _emit(result, avatar_session, datainfo, scene)
+
+
 def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
+    items = []
     try:
+        kb = _get_kb()
+
+        # 1. 前置敏感意图硬拦截：直接返回知识库标准话术，不走自由生成
+        sensitive = kb.match_sensitive(message)
+        if sensitive:
+            logger.info(f'[xianhu_rag] sensitive intent -> {sensitive["id"]}: {message}')
+            _speak(clean_for_speech(sensitive['content']), avatar_session, datainfo,
+                   f'hardblock:{sensitive["id"]}')
+            return
+
+        # 2. 常规问题：检索 Top-2 资料拼进 Prompt
+        items = kb.retrieve(message)
+        logger.info(f'[xianhu_rag] retrieve: {[item["id"] for item in items]}, {message}')
+
         opt = avatar_session.opt
         start = time.perf_counter()
         client = _llm_client(opt)
@@ -52,8 +99,7 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
         logger.info(f"llm Time init: {end-start}s,{message}")
         completion = client.chat.completions.create(
             model=model,
-            messages=[{'role': 'system', 'content': '你是一个知识助手，尽量以简短、口语化的方式输出'},
-                    {'role': 'user', 'content': message}],
+            messages=build_messages(message, items),
             stream=True,
             # Display token usage in the last line of the streamed response.
             stream_options={"include_usage": True}
@@ -73,19 +119,26 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
                 lastpos=0
                 #msglist = re.split('[,.!;:，。！?]',msg)
                 for i, char in enumerate(msg):
-                    if char in ",.!;:，。！？：；" :
+                    if char in SENTENCE_BREAK :
                         result = result+msg[lastpos:i+1]
                         lastpos = i+1
                         if len(result)>10:
                             logger.info(result)
-                            avatar_session.put_msg_txt(result,datainfo)
+                            _emit(result, avatar_session, datainfo, 'llm')
                             result=""
                 result = result+msg[lastpos:]
         end = time.perf_counter()
         logger.info(f"llm Time to last chunk: {end-start}s")
         if result:
-            avatar_session.put_msg_txt(result,datainfo)
+            _emit(result, avatar_session, datainfo, 'llm')
 
     except Exception as e:
         logger.exception('llm exceptiopn:')
+        # LLM 不可用（如未配 API Key）时用检索到的资料兜底，保证弹幕仍有回应
+        if items:
+            try:
+                _speak(clean_for_speech(items[0]['content']), avatar_session, datainfo,
+                       'kb_fallback')
+            except Exception:
+                logger.exception('[xianhu_rag] kb fallback failed')
         return

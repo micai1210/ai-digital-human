@@ -38,7 +38,7 @@
 
 ## 四、实测结果
 
-客户端用 `aiortc` 构造 recvonly offer 走 WHEP（`POST /whep`，返回 `201` + `X-Session-ID`），连接状态 `connected`，收到 video/audio 两条 track。临时脚本在 `/tmp/whep_smoke.py`、`/tmp/whep_audio.py`（未纳入仓库，正式交付时应收进 `tests/`）。
+客户端用 `aiortc` 构造 recvonly offer 走 WHEP（`POST /whep`，返回 `201` + `X-Session-ID`），连接状态 `connected`，收到 video/audio 两条 track。冒烟脚本现已整理进 `LiveTalking/tests/whep_smoke.py`（支持 `--type echo/chat` 与自定义文本）。
 
 **用例 1 — `/human` 文本驱动（echo）**
 
