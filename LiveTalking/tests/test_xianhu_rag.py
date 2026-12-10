@@ -117,6 +117,22 @@ class ComplianceTests(unittest.TestCase):
         self.assertIn('不是药品', messages[0]['content'])
 
 
+class LocalProviderTests(unittest.TestCase):
+    def test_local_base_url_from_env(self):
+        opt = SimpleNamespace(llm_provider='local', llm_model='')
+        with patch.dict(os.environ, {'LLM_BASE_URL': 'http://127.0.0.1:9999/v1'}):
+            self.assertEqual(llm._llm_base_url(opt), 'http://127.0.0.1:9999/v1')
+        self.assertEqual(llm._llm_base_url(SimpleNamespace(llm_provider='dashscope')),
+                         'https://dashscope.aliyuncs.com/compatible-mode/v1')
+
+    def test_local_client_needs_no_api_key(self):
+        opt = SimpleNamespace(llm_provider='local', llm_model='')
+        with patch.dict(os.environ, {'LLM_BASE_URL': 'http://127.0.0.1:9999/v1',
+                                    'LLM_API_KEY': ''}):
+            client = llm._llm_client(opt)
+        self.assertEqual(str(client.base_url).rstrip('/'), 'http://127.0.0.1:9999/v1')
+
+
 class LLMResponseTests(unittest.TestCase):
     def setUp(self):
         self.avatar = FakeAvatar()

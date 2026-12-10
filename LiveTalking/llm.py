@@ -21,6 +21,13 @@ LLM_PROVIDERS = {
         "base_url": "https://api.orcarouter.ai/v1",
         "default_model": "orcarouter/auto",
     },
+    # 本地 OpenAI-compatible 服务（mock_llm.py / Ollama / vLLM 等），
+    # 无 API Key 也能跑通完整 chat 链路；地址由 LLM_BASE_URL 覆盖。
+    "local": {
+        "api_key_env": "LLM_API_KEY",
+        "base_url": "http://127.0.0.1:8100/v1",
+        "default_model": "local-mock",
+    },
 }
 
 _kb = None
@@ -38,14 +45,21 @@ def _llm_provider(opt) -> str:
     return getattr(opt, 'llm_provider', 'dashscope') or 'dashscope'
 
 
+def _llm_base_url(opt) -> str:
+    cfg = LLM_PROVIDERS.get(_llm_provider(opt), LLM_PROVIDERS['dashscope'])
+    if _llm_provider(opt) == 'local':
+        return os.getenv('LLM_BASE_URL') or cfg['base_url']
+    return cfg['base_url']
+
+
 def _llm_client(opt):
     """Create the OpenAI-compatible client for the configured provider."""
     from openai import OpenAI
     cfg = LLM_PROVIDERS.get(_llm_provider(opt), LLM_PROVIDERS['dashscope'])
-    return OpenAI(
-        api_key=os.getenv(cfg['api_key_env']),
-        base_url=cfg['base_url'],
-    )
+    api_key = os.getenv(cfg['api_key_env'])
+    if _llm_provider(opt) == 'local' and not api_key:
+        api_key = 'EMPTY'  # OpenAI 客户端要求非空，本地服务不校验
+    return OpenAI(api_key=api_key, base_url=_llm_base_url(opt))
 
 
 def _llm_model(opt) -> str:

@@ -16,6 +16,7 @@
 | 已完成 | 三个项目合仓、`.gitignore`、P0 冒烟（MuseTalk v1.5 权重 + 预计算资产跑通 LiveTalking，稳定 25 fps） |
 | 已完成 | 仙湖茶知识库检索 + 敏感意图硬拦截 + 极限词过滤接入 `llm.py`，17 个单测 + WHEP 实链路验证 |
 | 已完成 | 弹幕网关 `danmu/`：接入口对齐抖音官方回调形态，归一化/去重/限流/提问筛选后转发 `/human type=chat`；18 个单测 + 实链路验证（见第七节） |
+| 已完成 | 可移植依赖约束 + 环境自检 + 一键冒烟 + 本地 mock LLM：`scripts/` 与 `LiveTalking/constraints.txt`，**不用 API Key、不用 conda/5090 也能验完整 chat 链路**（见第八节） |
 | **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
 | 未完成 | 离线口播批处理脚本（Duix-Avatar 四个 API 的封装） |
 | 未完成 | 专属人物形象与音色（等队友提供底板视频和参考音频）、部署机迁移 |
@@ -35,6 +36,8 @@
 | `LiveTalking/llm.py` | **我们改写过**：`llm_response` 接入上面的模块；流式吐字送 `put_msg_txt` 前过词表 |
 | `LiveTalking/tests/test_xianhu_rag.py`、`tests/whep_smoke.py` | 我们的单测与实链路冒烟脚本，改代码后先跑这里 |
 | `danmu/gateway.py`、`danmu/test_gateway.py` | **我们写的弹幕网关**（独立进程）：接官方回调形态、归一化/去重/限流后转发 `/human type=chat`，详见第七节 |
+| `scripts/` | **我们写的工具**：`check_env.py`（换机自检）、`smoke_all.sh` / `smoke_chain.py`（一键冒烟）、`mock_llm.py` / `smoke_llm.py`（本地 mock LLM），详见第八节 |
+| `LiveTalking/constraints.txt` | 可移植依赖约束，只锁与显卡/驱动无关的包；**torch 与 nvidia-*-cu12 故意不锁** |
 | `MuseTalk/` | 上游 fork + 7 个本地改动（`FusedMuseTalk` 融合相关），别用上游新版本覆盖 |
 | `LiveTalking/` 其余部分、`Duix-Avatar/`、`MuseTalk/` 其余部分 | 上游源码，原则上不改；要改先记到 `PLAN.md` |
 | `xianhu_tea_rag_kb.json` | 队友维护的知识库（8 大类 22 条）；第 22 条价格/规格还是 `【XX】` 模板占位，别当成真实数据 |
@@ -43,9 +46,9 @@
 ### 3. 第一天照这个顺序做
 
 1. 拿到代码（见下面"注意"），先读 `PLAN.md` 第二节搞清三个项目各管什么；
-2. 按第二节配 conda 环境、按第三节准备权重与资产；
-3. **先跑单测**（不需要 GPU，最快确认代码没坏）：`cd LiveTalking && python -m unittest discover -s tests -v`，再在仓库根跑 `python -m unittest discover -s danmu -v`；
-4. 起服务后跑 `python tests/whep_smoke.py`，看到 25 fps 收流即环境 OK；
+2. 按第二节装环境，**先跑 `python scripts/check_env.py`**，确认硬约束满足、看清自己机器的 GPU 架构该配哪个 torch；
+3. **跑单测**（不需要 GPU，最快确认代码没坏）：`python -m unittest discover -s LiveTalking/tests -v` 和 `python -m unittest discover -s danmu -v`；
+4. 按第三节准备权重与资产，然后**跑一键冒烟** `PYTHON_BIN=<你的python> bash scripts/smoke_all.sh`：它会自检、跑 37 个单测、起两个服务、模拟抖音官方回调、核对拦截日志和 25 fps 出流、验本地 mock LLM，最后自动清理进程；
 5. 按 `PLAN.md` 第四节的开发步调接下一步任务。
 
 > **注意**：远端 `github.com/micai1210/ai-digital-human` 尚未创建，目前代码只在开发机的本地仓库里（3 个提交未推送）。第二节的 `git clone` 地址要等远端建好并推送后才能用；在那之前请直接从开发机拷贝整个目录（或用 `git bundle`）。
@@ -72,22 +75,28 @@
 
 ## 二、准备环境
 
+**不假设你的机器和开发机一样**：开发机是 4×RTX 5090 / CUDA 12.8 / conda，你可能用别的卡、别的驱动、venv 或没 GPU。按下面顺序装：
+
 ```bash
 git clone https://github.com/micai1210/ai-digital-human.git && cd ai-digital-human
 
-# 两个 conda 环境（Python 版本沿用本机实测配置）
-conda create -n livetalking python=3.12 -y
-conda create -n musetalk   python=3.10 -y
+# 任意 Python 3.10+ 环境都行（这里用 venv 举例，conda 亦可）
+python3 -m venv .venv && source .venv/bin/activate
+
+# ① 先按目标机驱动/GPU 架构装 torch —— 不要照抄开发机的 cu128 版本
+# ② 再用约束文件覆盖上游 requirements.txt 里未锁死的包
+pip install -c LiveTalking/constraints.txt -r LiveTalking/requirements.txt
+
+# ③ 自检：打印 torch/CUDA/GPU 架构与硬约束是否符合
+python scripts/check_env.py
 ```
 
-- RTX 5090 (`sm_120`) 只能装 **CUDA 12.8 的 torch（≥2.7）**；部署机卡型未知时按目标机驱动重选 torch 版本。
-- pip 建议用 `-i https://mirrors.aliyun.com/pypi/simple/`，大 wheel 用 aria2c 多线程直连。
-- 依赖按各自 `requirements.txt` 安装；`MuseTalk` 的 `tensorflow==2.12.0` / `tensorboard==2.12.0` 与新版 numpy 冲突且推理不用，不要装。
-- **必须锁 `diffusers==0.30.2`**（否则 `transformers` 与 `huggingface_hub` 版本组合冲突，启动即崩，见 `SMOKE_TEST.md` 第三节）：
-  ```bash
-  pip install --no-deps -i https://mirrors.aliyun.com/pypi/simple/ diffusers==0.30.2
-  ```
-- Docker 需装好 NVIDIA Container Toolkit，否则 Duix-Avatar 容器拿不到 GPU。
+- **不知道装哪个 torch 就先跑 `check_env.py`**：它打印 GPU 的 `sm_XX` 架构并给选版建议。Blackwell `sm_120`（如 5090）只能用 CUDA 12.8 的 torch（≥2.7），其它架构按驱动选。
+- `LiveTalking/constraints.txt` **只锁与显卡/驱动无关**的包；`torch` / `torchvision` / `torchaudio` 和 `nvidia-*-cu12` 故意不锁，换机器必须重选，照抄会装不上或报 `no kernel image is available`。
+- 其中 `diffusers==0.30.2` + `transformers==4.46.2` + `huggingface_hub==0.36.2` 是**硬约束**：不锁会装成互相冲突的组合，启动即崩（见 `SMOKE_TEST.md` 第三节）。`check_env.py` 只把这三项判失败，其余参考项换机器时允许浮动。
+- pip 建议 `-i https://mirrors.aliyun.com/pypi/simple/`，大 wheel 用 aria2c 多线程直连。
+- `MuseTalk/` 的预处理/离线推理另需一个 Python 3.10 环境，其 `requirements.txt` 里 `tensorflow==2.12.0` / `tensorboard==2.12.0` 与新版 numpy 冲突且推理不用，不要装。
+- **只跑单测、弹幕网关、环境自检不需要 GPU**；Docker 与 NVIDIA Container Toolkit 只有离线线才需要。
 
 ## 三、启动实时线（本机开发冒烟，尚未真正直播）
 
@@ -216,8 +225,8 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 - [ ] 权重用脚本重新拉取，去掉所有指向开发机绝对路径的软链
 - [ ] `CUDA_VISIBLE_DEVICES` / `NVIDIA_VISIBLE_DEVICES`、端口、API Key 全部走环境变量或外置配置
 - [ ] 依赖锁死版本，尤其 `diffusers==0.30.2`、`transformers==4.46.2`
-- [ ] 用 `python -m unittest discover -s tests -v` 与 `python tests/whep_smoke.py` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
-- [ ] 配好 `DASHSCOPE_API_KEY`（或 `ORCAROUTER_API_KEY`）并用 `--llm_provider` 选provider，验证常规弹幕走真实 LLM 的流式回答
+- [ ] 先跑 `python scripts/check_env.py` 确认目标机的 torch/CUDA 与硬约束，再用 `bash scripts/smoke_all.sh` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
+- [ ] 无 Key 时可用 `--llm_provider local` 配 `scripts/mock_llm.py` 验证 chat 链路；正式上线再配 `DASHSCOPE_API_KEY`（或 `ORCAROUTER_API_KEY`）并用 `--llm_provider` 选 provider
 - [ ] RTMP 推流用真实平台地址验证（属于对外动作，需先确认）
 - [ ] 抖音官方弹幕能力申请通过后，把回调地址配到平台，并打开 `DANMU_TOKEN`
 
@@ -277,3 +286,38 @@ curl -X POST http://127.0.0.1:8090/live_data_callback \
 - 若官方回调字段与这里假设的不同，**只改 `danmu/gateway.py` 的 `normalize()`**，其余链路不动；
 - 配 `DASHSCOPE_API_KEY` 让常规问题走真实 LLM；
 - RTMP 推流（见第六节清单）。
+
+## 八、本地工具与「无 Key 也能验」的完整链路
+
+这一节的东西都是为了让**换一台机器、没有 API Key、没有 conda/5090** 也能把技术链路跑通并演示。
+
+### 1. 可移植依赖约束
+
+`LiveTalking/constraints.txt` 用 `pip install -c ... -r ...` 覆盖上游未锁死的包，只锁与显卡/驱动无关的版本；**torch / torchvision / torchaudio / nvidia-*-cu12 故意不锁**。`scripts/check_env.py` 是只读自检：打印 Python、torch/CUDA 版本、GPU 的 `sm_XX` 架构，并把 `diffusers==0.30.2` + `transformers==4.46.2` + `huggingface_hub==0.36.2` 三项硬约束判成败，其余参考项换机器时只提示不报错。
+
+### 2. 一键冒烟
+
+```bash
+PYTHON_BIN=<你的 python> bash scripts/smoke_all.sh    # 在仓库根跑
+```
+
+依次做：环境自检 → 37 个单测 → 起 LiveTalking 与弹幕网关 → WHEP 建会话 → 发三条模拟官方回调 → 断言转发/丢弃/25 fps 出流 → 核对合规拦截日志 → 用本地 mock LLM 验完整 chat 链路 → 自动清理进程与端口。可外置 `PYTHON_BIN`、`CUDA_VISIBLE_DEVICES`、`LIVE_PORT`、`DANMU_PORT`，不写死 conda 路径或仓库绝对路径。
+
+### 3. 本地 mock LLM（无需任何 API Key）
+
+`llm.py` 新增 `local` provider，`_llm_base_url()` 读 `LLM_BASE_URL`，`_llm_client()` 在没有 Key 时填 `EMPTY`。启动 OpenAI-compatible 的流式 mock：
+
+```bash
+python scripts/mock_llm.py                    # 默认 127.0.0.1:8100
+# 另开一个终端，用 local provider 起服务：
+cd LiveTalking
+python app.py --model musetalk --avatar_id fusion_test --transport webrtc \
+    --tts edgetts --llm_provider local --listenport 8010
+```
+
+- `MOCK_LLM_TEXT` 可换默认回复（默认故意含 `100%通过农残检测`，用于验证播报前过滤）；`MOCK_LLM_DELAY` 调流式间隔；
+- `GET /last_messages` 返回最后一次请求的 messages，可检查知识库资料是否拼进 Prompt；
+- `python scripts/smoke_llm.py` 自动起 mock 并断言：Prompt 含 `xianhu_kb_010`、system 含合规约束、流式切句、极限词替换为 `经农残检测合格`、写 `scene=llm` 拦截日志；
+- 也可把 `LLM_BASE_URL` 指向 Ollama / vLLM 等任意本地 OpenAI-compatible 服务。
+
+这样**常规弹幕问答 → RAG 拼 Prompt → LLM 流式输出 → 播报前过滤**整条链路，在本地就能验证和演示；等拿到 `DASHSCOPE_API_KEY` 只需换 `--llm_provider`。

@@ -1,0 +1,39 @@
+# LiveTalking 环境的可移植依赖约束（constraints file）
+#
+# 用法（不要直接 -r 安装本文件，用 -c 作为约束覆盖上游 requirements.txt）：
+#   pip install -c constraints.txt -r requirements.txt
+#
+# 只锁「与显卡/驱动无关」的包。torch / torchvision / torchaudio 以及
+# nvidia-*-cu12 等 CUDA wheel **故意不锁**：它们由目标机的驱动与 GPU 架构决定，
+# 换机器必须重选，照抄本机（RTX 5090 / CUDA 12.8 / torch 2.9.1+cu128）会装不上或
+# 报 "no kernel image is available"。装完先跑 scripts/check_env.py 自检。
+#
+# 下面是开发机实测可用的组合，其中 diffusers / transformers / huggingface_hub
+# 三项是硬约束：不锁会装成 diffusers 0.43.0 + hub>=1.32 与 transformers 4.46.2
+# 要求 hub<1.0 冲突，服务启动即崩（见 SMOKE_TEST.md 第三节）。
+# 其余项换机器时允许小幅浮动，check_env.py 只给提示不判失败。
+
+# ── 硬约束：版本组合冲突会直接崩溃 ──────────────────────────────
+diffusers==0.30.2
+transformers==4.46.2
+huggingface_hub==0.36.2
+
+# ── 实测参考：与 GPU 无关，换机器可按需调整 ──────────────────────
+accelerate==1.16.0
+aiohttp==3.14.5
+aiohttp-cors==0.8.1
+aiortc==1.17.2
+dashscope==2.1.5
+edge-tts==7.4.2
+einops==0.8.2
+librosa==1.0.1
+numpy==2.5.5
+openai==3.63.0
+opencv-python-headless==5.1.0.95
+python-dotenv==1.2.4
+PyYAML==6.0.4
+resampy==0.4.3
+scipy==1.18.1
+soundfile==0.12.1
+tqdm==4.70.1
+websockets==12.0
