@@ -15,13 +15,14 @@
 | --- | --- |
 | 已完成 | 三个项目合仓、`.gitignore`、P0 冒烟（MuseTalk v1.5 权重 + 预计算资产跑通 LiveTalking，稳定 25 fps） |
 | 已完成 | 仙湖茶知识库检索 + 敏感意图硬拦截 + 极限词过滤接入 `llm.py`，17 个单测 + WHEP 实链路验证 |
-| **未完成** | **真正直播**：没有推流到任何平台，也没有接直播平台弹幕，弹幕目前是用 HTTP `/human` 手工模拟的 |
+| 已完成 | 弹幕网关 `danmu/`：接入口对齐抖音官方回调形态，归一化/去重/限流/提问筛选后转发 `/human type=chat`；18 个单测 + 实链路验证（见第七节） |
+| **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
 | 未完成 | 离线口播批处理脚本（Duix-Avatar 四个 API 的封装） |
 | 未完成 | 专属人物形象与音色（等队友提供底板视频和参考音频）、部署机迁移 |
 
 **注意**：文档里"实时线已跑通"指的是**本机开发环境的 WebRTC 链路**，不等于已经开播。真正直播还差这些（详见第三节末）：
 1. RTMP 推流到真实平台（需要平台推流地址，属于对外动作，留到部署阶段确认后再测）；
-2. 直播平台弹幕采集适配，把观众提问转成 `/human` 的 `type=chat` 请求；
+2. 抖音官方弹幕推送：入驻开放平台、创建直播小玩法、提案审核、申请「直播间评论互动数据」能力、后端部署抖音云，再把回调地址配到平台（详见第七节）；弹幕网关这一端已经就绪；
 3. `DASHSCOPE_API_KEY`（或 `--llm_provider` 指定其它服务），常规问题才能走真实 LLM，现在无 Key 时用知识库内容兜底；
 4. 正式的 Avatar 资产与克隆音色（等队友素材）；
 5. 迁到部署机。
@@ -33,6 +34,7 @@
 | `LiveTalking/xianhu_rag.py` | **我们写的核心模块**：22 条知识库内存检索、三类敏感意图硬拦截、极限词替换表、拦截日志。离线线也要复用同一份词表 |
 | `LiveTalking/llm.py` | **我们改写过**：`llm_response` 接入上面的模块；流式吐字送 `put_msg_txt` 前过词表 |
 | `LiveTalking/tests/test_xianhu_rag.py`、`tests/whep_smoke.py` | 我们的单测与实链路冒烟脚本，改代码后先跑这里 |
+| `danmu/gateway.py`、`danmu/test_gateway.py` | **我们写的弹幕网关**（独立进程）：接官方回调形态、归一化/去重/限流后转发 `/human type=chat`，详见第七节 |
 | `MuseTalk/` | 上游 fork + 7 个本地改动（`FusedMuseTalk` 融合相关），别用上游新版本覆盖 |
 | `LiveTalking/` 其余部分、`Duix-Avatar/`、`MuseTalk/` 其余部分 | 上游源码，原则上不改；要改先记到 `PLAN.md` |
 | `xianhu_tea_rag_kb.json` | 队友维护的知识库（8 大类 22 条）；第 22 条价格/规格还是 `【XX】` 模板占位，别当成真实数据 |
@@ -42,7 +44,7 @@
 
 1. 拿到代码（见下面"注意"），先读 `PLAN.md` 第二节搞清三个项目各管什么；
 2. 按第二节配 conda 环境、按第三节准备权重与资产；
-3. **先跑单测**（不需要 GPU，最快确认代码没坏）：`cd LiveTalking && python -m unittest discover -s tests -v`；
+3. **先跑单测**（不需要 GPU，最快确认代码没坏）：`cd LiveTalking && python -m unittest discover -s tests -v`，再在仓库根跑 `python -m unittest discover -s danmu -v`；
 4. 起服务后跑 `python tests/whep_smoke.py`，看到 25 fps 收流即环境 OK；
 5. 按 `PLAN.md` 第四节的开发步调接下一步任务。
 
@@ -141,7 +143,7 @@ python tests/whep_smoke.py --text "仙湖茶怎么泡最好喝"       # 应检�
 
 服务日志里核对 `[xianhu_rag] sensitive intent` / `[xianhu_rag] retrieve` / `[compliance] scene=` 三类记录。
 
-**这一节做完只代表本机开发链路通了，不是开播。** 从这里到真正直播，还差第零节列的那 5 项，其中 RTMP 推流需要真实平台地址，属于对外动作，留到部署阶段确认后再测。
+**这一节做完只代表本机开发链路通了，不是开播。** 从这里到真正直播，还差第零节列的那 5 项，其中 RTMP 推流需要真实平台地址，属于对外动作，留到部署阶段确认后再测。弹幕接入层怎么做、抖音官方接口有什么限制，见第七节。
 
 ## 四、启动离线视频线（Duix-Avatar）
 
@@ -203,7 +205,7 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 | 模块 | 落点 | 状态 |
 | --- | --- | --- |
 | 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/xianhu_rag.py` + `LiveTalking/llm.py`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | **已接入**（17 个单测 + WHEP 实链路验证） |
-| **真正直播** | RTMP 推流到平台（推流地址）+ 直播平台弹幕采集转 `/human type=chat`；目前弹幕靠手工 HTTP 模拟 | **未开始**，见第零节第 1 项，优先级需与团队确认 |
+| **真正直播** | RTMP 推流到平台（推流地址）+ 抖音官方弹幕推送资质与回调配置；弹幕网关这一端已就绪 | **未开始**，见第零节第 1 项与第七节 |
 | 离线批处理脚本 | 封装上文四个 API + 合规词表，输入文稿列表，输出 `.mp4` 目录 | 下一步（PLAN.md 第四节第 2 项，离线线） |
 | 专属形象与音色 | `LiveTalking/avatars/musetalk/genavatar.py` 需 `models/face-parse-bisent/79999_iter.pth` 与 `resnet18-5c106cde.pth`；同一段视频同时用于 Duix-Avatar 注册 | 等队友素材 |
 | WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
@@ -217,3 +219,61 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 - [ ] 用 `python -m unittest discover -s tests -v` 与 `python tests/whep_smoke.py` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
 - [ ] 配好 `DASHSCOPE_API_KEY`（或 `ORCAROUTER_API_KEY`）并用 `--llm_provider` 选provider，验证常规弹幕走真实 LLM 的流式回答
 - [ ] RTMP 推流用真实平台地址验证（属于对外动作，需先确认）
+- [ ] 抖音官方弹幕能力申请通过后，把回调地址配到平台，并打开 `DANMU_TOKEN`
+
+## 七、弹幕接入（抖音）
+
+### 1. 官方接口的边界（先读这段）
+
+字节**有**官方接口，但不是"随便拿某个直播间的全量弹幕"：
+
+- 属于「直播小玩法 / 弹幕玩法」通道：入驻开放平台 → 创建小玩法拿 AppID → 提交玩法提案（审核约 2 工作日）→ 资质认证 → 在「能力 > 互动数据」申请「直播间评论互动数据」→ 联系运营审批；后端按平台要求建议部署到抖音云走内网专线。
+- 接口形态：`POST https://webcast.bytedance.com/api/live_data/task/start`，带 `access-token`、`appid`、`roomid`、`msg_type=live_comment` 启动推送任务；之后平台把数据**回调**到开发者服务器（如 `/live_data_callback`），不是轮询。另有停止任务、查询任务状态、获取 access_token。
+- 两个硬限制：只下发**挂载了该玩法**的直播间里**符合规则/含指定指令**的评论；主播取消挂载或关播，推送任务自动停止。
+
+官方文档：
+- 直播间评论互动能力：`https://developer.open-douyin.com/docs/resource/zh-CN/interaction/jierushuoming/hudongshuju/pinglunshuju`
+- 启动任务：`https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/server/live-room-scope/data-open/start-task`
+- 抖音云接入指南：`https://developer.open-douyin.com/docs/resource/zh-CN/interaction/develop/douyincloud/guide`
+
+**结论**：开发期不可能走官方通道（企业资质 + 提案 + 软著 + 抖音云）。所以我们的做法是把网关接入口直接做成官方回调形态，现在用模拟回调把链路跑通，资质下来只需把回调地址配到平台。本项目**不实现**网页 WebSocket 协议逆向、签名抓取或 Protobuf 解析——私有协议、依赖登录态、平台改版即失效，也不适合答辩。
+
+### 2. 网关契约
+
+独立进程，用 `livetalking` conda 环境跑（只依赖已有的 `aiohttp`）：
+
+```bash
+cd ai-digital-human
+python -m danmu.gateway
+```
+
+默认监听 `127.0.0.1:8090`，转发到 `http://127.0.0.1:8010`；不指定会话时自动从 `/api/admin/sessions` 发现。
+
+| 入口 | 用途 |
+| --- | --- |
+| `POST /live_data_callback` | **对齐抖音官方回调**：`X-Msg-Type: live_comment` 头 + 数组正文；内容字段兼容 `content` / `text` / `comment`，用户兼容 `user.nickname`，也支持包在 `data` 字符串或对象里 |
+| `POST /danmu` | 开发联调用的简化入口，单条或 `{"danmu":[...]}` 批量 |
+| `GET /health` | 健康检查，返回当前 sessionid |
+
+处理链：归一化 → 过滤（长度、消息类型、只留疑似提问）→ 10 秒同文本去重 → 最小间隔限流（默认 3 秒）→ `POST /human {"sessionid":..., "text":..., "type":"chat"}`。响应 `data` 里带 `received` / `forwarded` / `dropped_*` 统计，答辩时可直接展示。
+
+环境变量（全部外置）：`LIVETALKING_URL`、`LIVETALKING_SESSION_ID`、`DANMU_HOST` / `DANMU_PORT`、`DANMU_TOKEN`（设置后要求 `X-Danmu-Token` 或 Bearer 头）、`DANMU_MIN_INTERVAL`、`DANMU_MAX_LENGTH`、`DANMU_ONLY_QUESTIONS`、`DANMU_DEDUP_WINDOW`。
+
+### 3. 开发期模拟一条官方回调
+
+先按第三节起 LiveTalking 并用 WHEP 建会话（`python tests/whep_smoke.py` 会做这事），再：
+
+```bash
+curl -X POST http://127.0.0.1:8090/live_data_callback \
+  -H 'Content-Type: application/json' -H 'X-Msg-Type: live_comment' \
+  -d '[{"msg_id":"1","content":"富硒茶能防癌抗癌吗？","user":{"nickname":"茶友A"}}]'
+```
+
+预期：网关返回 `{"forwarded":1}`；LiveTalking 日志出现 `[xianhu_rag] sensitive intent -> xianhu_kb_019` 和 `[compliance]`，出流稳定 25 fps。换成「主播好」会被 `dropped_not_question` 丢掉。单测：`python -m unittest discover -s danmu -v`（18 个，无需 GPU）。
+
+### 4. 上线时要补的
+
+- 申请资质与能力、部署抖音云后端、配置回调地址；打开 `DANMU_TOKEN` 防止回调地址被滥用；
+- 若官方回调字段与这里假设的不同，**只改 `danmu/gateway.py` 的 `normalize()`**，其余链路不动；
+- 配 `DASHSCOPE_API_KEY` 让常规问题走真实 LLM；
+- RTMP 推流（见第六节清单）。
