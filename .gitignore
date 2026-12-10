@@ -1,0 +1,45 @@
+# ── 本机开发缓存（不属于交付物）─────────────────────────
+/_wheels/
+
+# ── 模型权重：由各项目下载脚本拉取，不入库 ──────────────
+/MuseTalk/models/
+/LiveTalking/models/
+/Duix-Avatar/resources/ffmpeg/
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+*.onnx
+*.pkl
+*.bin
+
+# ── 预处理资产与运行产物 ────────────────────────────────
+/MuseTalk/results/
+/LiveTalking/data/avatars/
+/LiveTalking/data/admin.db
+/LiveTalking/data/customvideo/
+/Duix-Avatar/deploy/duix_avatar_data/
+
+# ── 媒体素材：由队友提供或运行时生成 ────────────────────
+*.mp4
+*.mov
+*.wav
+*.mp3
+
+# ── 语言/运行时缓存 ─────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+node_modules/
+/dist/
+/build/
+
+# ── 日志、本地配置与编辑器 ──────────────────────────────
+*.log
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store
