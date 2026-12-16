@@ -25,7 +25,7 @@
 1. RTMP 推流到真实平台（需要平台推流地址，属于对外动作，留到部署阶段确认后再测）；
 2. 抖音官方弹幕推送：入驻开放平台、创建直播小玩法、提案审核、申请「直播间评论互动数据」能力、后端部署抖音云，再把回调地址配到平台（详见第七节）；弹幕网关这一端已经就绪；
 3. `DASHSCOPE_API_KEY`（或 `--llm_provider` 指定其它服务），常规问题才能走真实 LLM，现在无 Key 时用知识库内容兜底；
-4. 正式的 Avatar 资产与克隆音色（等队友素材）；
+4. 正式的 Avatar 资产与克隆音色（素材已放到 `data/`，制作中，见第九节）；
 5. 迁到部署机。
 
 ### 2. 代码地图：哪些能改、哪些别动
@@ -51,7 +51,7 @@
 4. 按第三节准备权重与资产，然后**跑一键冒烟** `PYTHON_BIN=<你的python> bash scripts/smoke_all.sh`：它会自检、跑 37 个单测、起两个服务、模拟抖音官方回调、核对拦截日志和 25 fps 出流、验本地 mock LLM，最后自动清理进程；
 5. 按 `PLAN.md` 第四节的开发步调接下一步任务。
 
-> **注意**：远端 `github.com/micai1210/ai-digital-human` 尚未创建，目前代码只在开发机的本地仓库里（3 个提交未推送）。第二节的 `git clone` 地址要等远端建好并推送后才能用；在那之前请直接从开发机拷贝整个目录（或用 `git bundle`）。
+> **注意**：队友的素材（基座视频、克隆音色录音、参考文本等）放在 `data/`，涉及授权与隐私，**不入库、不推公开仓库**，需要时由队友单独提供。`数字人底图/` 里的三视图设定图是例外，已入库供 `scripts/prepare_avatar_image.py` 复现裁图。
 
 ### 4. 几个容易踩的坑
 
@@ -321,3 +321,18 @@ python app.py --model musetalk --avatar_id fusion_test --transport webrtc \
 - 也可把 `LLM_BASE_URL` 指向 Ollama / vLLM 等任意本地 OpenAI-compatible 服务。
 
 这样**常规弹幕问答 → RAG 拼 Prompt → LLM 流式输出 → 播报前过滤**整条链路，在本地就能验证和演示；等拿到 `DASHSCOPE_API_KEY` 只需换 `--llm_provider`。
+
+## 九、形象与音色素材（制作中）
+
+队友提供的素材放在 `data/`（**不入库**，见第零节的注意）：
+
+| 文件 | 用途 | 格式要求 |
+| --- | --- | --- |
+| `data/数字人基座视频/数字人.mp4` | 数字人形象（Duix-Avatar 注册 / `genavatar.py` 输入） | 实测 10.08 秒、1280×720、24fps、h264+aac，正脸、光照均匀、头部基本静止 |
+| `data/音色/语音.m4a` | 参赛团队女生的克隆音色参考 | 干净干声，官方接口要 `.wav`，用 ffmpeg 从 m4a 转一次即可 |
+| `data/音色/文本.txt` | 参考音频对应的文本 | 目前为空，需队友补上 |
+| `数字人底图/三视图*.jpg` | 形象设定图（已入库） | 正/侧/后三视图，`scripts/prepare_avatar_image.py` 从三视图1 裁出正脸上半身做静态形象试验 |
+
+**已完成的准备**：`scripts/fetch_avatar_weights.sh` 补齐 `genavatar.py` 所需的三个权重（`face-parse-bisent` 两个 + `s3fd`），`scripts/prepare_avatar_image.py` 能生成 `00000000.png` 形式的 PNG 帧序列。**仍在推进**：`genavatar.py` 还缺 `face_recognition` 与 `face_detection` 两个 Python 依赖；Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取，compose 的卷路径需按部署机改。
+
+注意音色不是 mp4：`mp4` 是基座视频容器，克隆音色要的是音频（`.wav` 优先，`.m4a` 可转）。Duix-Avatar 把 10 秒视频拆成静音视频（`8383/easy/submit` 的 `video_url`）和音轨（`18180/v1/preprocess_and_tran` 的 `reference_audio`），一次提交同时得到形象与音色。

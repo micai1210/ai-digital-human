@@ -21,6 +21,9 @@
 /Duix-Avatar/deploy/duix_avatar_data/
 
 # ── 媒体素材：由队友提供或运行时生成 ────────────────────
+# 队友素材（含真人录音与基座视频），涉及授权/隐私，不入库、不推公开仓库
+/data/
+/assets/avatar_frames/
 *.mp4
 *.mov
 *.wav
