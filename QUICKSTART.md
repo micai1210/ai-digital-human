@@ -17,9 +17,10 @@
 | 已完成 | 仙湖茶知识库检索 + 敏感意图硬拦截 + 极限词过滤接入 `llm.py`，17 个单测 + WHEP 实链路验证 |
 | 已完成 | 弹幕网关 `danmu/`：接入口对齐抖音官方回调形态，归一化/去重/限流/提问筛选后转发 `/human type=chat`；18 个单测 + 实链路验证（见第七节） |
 | 已完成 | 可移植依赖约束 + 环境自检 + 一键冒烟 + 本地 mock LLM：`scripts/` 与 `LiveTalking/constraints.txt`，**不用 API Key、不用 conda/5090 也能验完整 chat 链路**（见第八节） |
+| 已完成 | **正式数字人形象** `xianhu_v1`：用队友的 10 秒基座视频跑 `genavatar.py` 生成 241 帧资产，已验证 25.1 fps 全链路（见第九节） |
 | **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
-| 未完成 | 离线口播批处理脚本（Duix-Avatar 四个 API 的封装） |
-| 未完成 | 专属人物形象与音色（等队友提供底板视频和参考音频）、部署机迁移 |
+| 未完成 | 离线口播批处理脚本（Duix-Avatar 四个 API 的封装）与克隆音色注册 |
+| 未完成 | 部署机迁移 |
 
 **注意**：文档里"实时线已跑通"指的是**本机开发环境的 WebRTC 链路**，不等于已经开播。真正直播还差这些（详见第三节末）：
 1. RTMP 推流到真实平台（需要平台推流地址，属于对外动作，留到部署阶段确认后再测）；
@@ -216,7 +217,8 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 | 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/xianhu_rag.py` + `LiveTalking/llm.py`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | **已接入**（17 个单测 + WHEP 实链路验证） |
 | **真正直播** | RTMP 推流到平台（推流地址）+ 抖音官方弹幕推送资质与回调配置；弹幕网关这一端已就绪 | **未开始**，见第零节第 1 项与第七节 |
 | 离线批处理脚本 | 封装上文四个 API + 合规词表，输入文稿列表，输出 `.mp4` 目录 | 下一步（PLAN.md 第四节第 2 项，离线线） |
-| 专属形象与音色 | `LiveTalking/avatars/musetalk/genavatar.py` 需 `models/face-parse-bisent/79999_iter.pth` 与 `resnet18-5c106cde.pth`；同一段视频同时用于 Duix-Avatar 注册 | 等队友素材 |
+| 实时线形象 | `LiveTalking/data/avatars/xianhu_v1/`（`genavatar.py` 生成，不入库） | **已完成**，可用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 复验 |
+| 离线线形象与克隆音色 | Duix-Avatar `preprocess_and_tran` 注册 + 批处理脚本 | 待做（镜像未拉、compose 卷路径待改） |
 | WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
 
 ## 六、迁移到部署机的检查清单
@@ -333,6 +335,17 @@ python app.py --model musetalk --avatar_id fusion_test --transport webrtc \
 | `data/音色/文本.txt` | 参考音频对应的文本 | 目前为空；**不阻塞**，Duix-Avatar 的 `preprocess_and_tran` 会自动 ASR 返回 `reference_audio_text`，想要更准可让队友补一份转写 |
 | `数字人底图/三视图*.jpg` | 形象设定图（已入库） | 正/侧/后三视图，`scripts/prepare_avatar_image.py` 从三视图1 裁出正脸上半身做静态形象试验 |
 
-**已完成的准备**：`scripts/fetch_avatar_weights.sh` 补齐 `genavatar.py` 所需的三个权重（`face-parse-bisent` 两个 + `s3fd`），`scripts/prepare_avatar_image.py` 能生成 `00000000.png` 形式的 PNG 帧序列。**仍在推进**：`genavatar.py` 还缺 `face_recognition` 与 `face_detection` 两个 Python 依赖；Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取，compose 的卷路径需按部署机改。
+**已完成**：`scripts/fetch_avatar_weights.sh` 补齐 `genavatar.py` 所需的三个权重（`face-parse-bisent` 两个 + `s3fd`）；`face-recognition` / `dlib` / `setuptools<81` 依赖已装进 `constraints.txt`；用基座视频跑通 `genavatar.py` 生成了正式形象 `xianhu_v1`（241 帧 `full_imgs` / `mask` / `coords.pkl` / `latents.pt` / `mask_coords.pkl`），并已用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 验证 25.1 fps 全链路。
+
+复现命令（在 `LiveTalking/` 下，需先跑 `fetch_avatar_weights.sh`）：
+```bash
+PYTHONPATH=avatars/musetalk/utils CUDA_VISIBLE_DEVICES=0 \
+  python -m avatars.musetalk.genavatar \
+  --file ../data/数字人基座视频/数字人.mp4 --avatar_id xianhu_v1 \
+  --version v15 --gpu_id 0 --save_path data/avatars
+```
+生成的资产在 `LiveTalking/data/avatars/xianhu_v1/`（不入库，见 `.gitignore`）。`scripts/prepare_avatar_image.py` 保留作三视图静态形象的备选方案。
+
+**仍在推进**：Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取，compose 的卷路径需按部署机改；离线线音色注册与批量合成脚本未实现。
 
 注意音色不是 mp4：`mp4` 是基座视频容器，克隆音色要的是音频（`.wav` 优先，`.m4a` 可转）。Duix-Avatar 把 10 秒视频拆成静音视频（`8383/easy/submit` 的 `video_url`）和音轨（`18180/v1/preprocess_and_tran` 的 `reference_audio`），一次提交同时得到形象与音色。

@@ -3,13 +3,15 @@
 #
 # 用法（在仓库根）：bash scripts/smoke_all.sh
 # 可外置：PYTHON_BIN（默认 python）、CUDA_VISIBLE_DEVICES（默认 0）、
-#        LIVE_PORT（默认 8010）、DANMU_PORT（默认 8090）
+#        LIVE_PORT（默认 8010）、DANMU_PORT（默认 8090）、
+#        AVATAR_ID（默认 fusion_test，可换成 genavatar.py 生成的资产）
 # 不写死 conda 路径、仓库绝对路径或 GPU 型号；起数字人服务需要一块可用 GPU。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 GPU="${CUDA_VISIBLE_DEVICES:-0}"
+AVATAR_ID="${AVATAR_ID:-fusion_test}"
 LIVE_PORT="${LIVE_PORT:-8010}"
 GW_PORT="${DANMU_PORT:-8090}"
 LIVE_URL="http://127.0.0.1:${LIVE_PORT}"
@@ -39,7 +41,7 @@ echo "== 2/6 启动服务 =="
 (
     cd LiveTalking
     export CUDA_VISIBLE_DEVICES="$GPU" XIANHU_COMPLIANCE_LOG="$COMPLIANCE_LOG"
-    exec "$PYTHON_BIN" app.py --model musetalk --avatar_id fusion_test \
+    exec "$PYTHON_BIN" app.py --model musetalk --avatar_id "$AVATAR_ID" \
         --transport webrtc --tts edgetts --listenport "$LIVE_PORT" \
         > /tmp/xianhu-smoke-livetalking.log 2>&1
 ) &

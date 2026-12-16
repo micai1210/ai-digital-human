@@ -87,9 +87,10 @@
   4. 收集输出的 `.mp4` 交给队友。
 - **不再自己接 CosyVoice / GPT-SoVITS**：音色克隆与 TTS 由 Duix-Avatar 内置的 fish-speech 服务完成，减少一套需要单独维护的模型和依赖。
 
-### 4. 新数字人底板预处理（等队友给视频后执行）
-- 当前实时线开发测试复用现成的 80 帧 `fusion_test` 资产包；
-- 等队友拍好专属人物底板视频后，补齐 `MuseTalk/models/face-parse-bisent/` 与 `models/dwpose/` 权重，跑一次 `preparation: True` 生成正式 Avatar 资产包给 `LiveTalking` 使用；同一段视频同时用于 Duix-Avatar 的形象注册。
+### 4. 新数字人底板预处理（实时线已完成）
+- 先用现成的 80 帧 `fusion_test` 资产包做 P0 开发测试；
+- 队友提供 10 秒基座视频后，已用 `scripts/fetch_avatar_weights.sh` 补齐 `face-parse-bisent` 两个权重与 `s3fd`，跑 `LiveTalking/avatars/musetalk/genavatar.py`（`--version v15`）生成正式资产包 `xianhu_v1`（241 帧），并用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 验证 25.1 fps 全链路；
+- 同一段视频后续用于 Duix-Avatar 的离线线形象注册（镜像未拉，待做）。
 
 ---
 
