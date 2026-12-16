@@ -29,14 +29,14 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 cd "$ROOT"
-echo "== 0/6 环境自检 =="
+echo "== 0/7 环境自检 =="
 "$PYTHON_BIN" scripts/check_env.py
 
-echo "== 1/6 单元测试 =="
+echo "== 1/7 单元测试 =="
 "$PYTHON_BIN" -m unittest discover -s LiveTalking/tests -q
 "$PYTHON_BIN" -m unittest discover -s danmu -q
 
-echo "== 2/6 启动服务 =="
+echo "== 2/7 启动服务 =="
 # exec 让 $! 就是 python 进程本身，否则 kill 只杀到 subshell、留下孤儿进程占着显存
 (
     cd LiveTalking
@@ -59,15 +59,18 @@ curl -s --retry-connrefused --retry 20 --retry-delay 1 --max-time 5 \
         echo '弹幕网关启动失败，看 /tmp/xianhu-smoke-gateway.log'; exit 1; }
 echo "服务就绪: LiveTalking $LIVE_URL / 网关 $GW_URL"
 
-echo "== 3/6 链路冒烟（WHEP + 模拟抖音官方回调） =="
+echo "== 3/7 链路冒烟（WHEP + 模拟抖音官方回调） =="
 "$PYTHON_BIN" scripts/smoke_chain.py --live "$LIVE_URL" --gateway "$GW_URL"
 
-echo "== 4/6 核对拦截日志 =="
+echo "== 4/7 核对拦截日志 =="
 grep -q 'hardblock:xianhu_kb_019' "$COMPLIANCE_LOG" || {
     echo '未找到硬拦截记录'; exit 1; }
 echo "合规拦截日志命中: $(wc -l < "$COMPLIANCE_LOG") 条"
 
-echo "== 5/6 本地 mock LLM：无 API Key 的完整 chat 链路 =="
+echo "== 5/7 本地 mock LLM：无 API Key 的完整 chat 链路 =="
 "$PYTHON_BIN" scripts/smoke_llm.py
 
-echo "== 6/6 全部通过 =="
+echo "== 6/7 离线口播编排链路（本地 mock，无需 Docker） =="
+"$PYTHON_BIN" scripts/smoke_offline.py
+
+echo "== 7/7 全部通过 =="

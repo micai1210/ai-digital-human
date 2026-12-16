@@ -90,6 +90,13 @@ class ComplianceTests(unittest.TestCase):
             self.assertNotIn(forbidden, clean)
         self.assertGreaterEqual(len(hits), 7)
 
+    def test_no_false_positive_on_colloquial(self):
+        """「最好喝」这类口语搭配不能被绝对化词表误伤。"""
+        clean, hits = sanitize('仙湖茶怎么泡最好喝？')
+        self.assertEqual(clean, '仙湖茶怎么泡最好喝？')
+        self.assertEqual(hits, [])
+        self.assertEqual(sanitize('这是最好的茶叶')[0], '这是很不错的茶叶')
+
     def test_idempotent(self):
         once, _ = sanitize('0农残添加，最高等级的纯天然茶')
         twice, hits = sanitize(once)

@@ -18,8 +18,9 @@
 | 已完成 | 弹幕网关 `danmu/`：接入口对齐抖音官方回调形态，归一化/去重/限流/提问筛选后转发 `/human type=chat`；18 个单测 + 实链路验证（见第七节） |
 | 已完成 | 可移植依赖约束 + 环境自检 + 一键冒烟 + 本地 mock LLM：`scripts/` 与 `LiveTalking/constraints.txt`，**不用 API Key、不用 conda/5090 也能验完整 chat 链路**（见第八节） |
 | 已完成 | **正式数字人形象** `xianhu_v1`：用队友的 10 秒基座视频跑 `genavatar.py` 生成 241 帧资产，已验证 25.1 fps 全链路（见第九节） |
+| 已完成 | **离线口播批处理脚本** `scripts/offline_pipeline.py`：封装四个 API + 复用合规词表，用本地 mock 服务跑通「注册音色 → 文稿 → wav → mp4」编排（见第十节） |
 | **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
-| 未完成 | 离线口播批处理脚本（Duix-Avatar 四个 API 的封装）与克隆音色注册 |
+| 未完成 | **真实 Duix-Avatar 服务**：本机 `zjw` 不在 `docker` 组、`sudo` 需密码，镜像拉不下来；素材已备好，服务起来后只需跑 `register` + `synthesize` 复验 |
 | 未完成 | 部署机迁移 |
 
 **注意**：文档里"实时线已跑通"指的是**本机开发环境的 WebRTC 链路**，不等于已经开播。真正直播还差这些（详见第三节末）：
@@ -37,7 +38,7 @@
 | `LiveTalking/llm.py` | **我们改写过**：`llm_response` 接入上面的模块；流式吐字送 `put_msg_txt` 前过词表 |
 | `LiveTalking/tests/test_xianhu_rag.py`、`tests/whep_smoke.py` | 我们的单测与实链路冒烟脚本，改代码后先跑这里 |
 | `danmu/gateway.py`、`danmu/test_gateway.py` | **我们写的弹幕网关**（独立进程）：接官方回调形态、归一化/去重/限流后转发 `/human type=chat`，详见第七节 |
-| `scripts/` | **我们写的工具**：`check_env.py`（换机自检）、`smoke_all.sh` / `smoke_chain.py`（一键冒烟）、`mock_llm.py` / `smoke_llm.py`（本地 mock LLM），详见第八节 |
+| `scripts/` | **我们写的工具**：`check_env.py`（换机自检）、`smoke_all.sh` / `smoke_chain.py`（一键冒烟）、`mock_llm.py` / `smoke_llm.py`（本地 mock LLM）、`offline_pipeline.py` / `mock_duix.py` / `smoke_offline.py`（离线口播编排）、`fetch_avatar_weights.sh` / `prepare_avatar_image.py`（形象预处理），详见第八/九/十节 |
 | `LiveTalking/constraints.txt` | 可移植依赖约束，只锁与显卡/驱动无关的包；**torch 与 nvidia-*-cu12 故意不锁** |
 | `MuseTalk/` | 上游 fork + 7 个本地改动（`FusedMuseTalk` 融合相关），别用上游新版本覆盖 |
 | `LiveTalking/` 其余部分、`Duix-Avatar/`、`MuseTalk/` 其余部分 | 上游源码，原则上不改；要改先记到 `PLAN.md` |
@@ -49,7 +50,7 @@
 1. 拿到代码（见下面"注意"），先读 `PLAN.md` 第二节搞清三个项目各管什么；
 2. 按第二节装环境，**先跑 `python scripts/check_env.py`**，确认硬约束满足、看清自己机器的 GPU 架构该配哪个 torch；
 3. **跑单测**（不需要 GPU，最快确认代码没坏）：`python -m unittest discover -s LiveTalking/tests -v` 和 `python -m unittest discover -s danmu -v`；
-4. 按第三节准备权重与资产，然后**跑一键冒烟** `PYTHON_BIN=<你的python> bash scripts/smoke_all.sh`：它会自检、跑 37 个单测、起两个服务、模拟抖音官方回调、核对拦截日志和 25 fps 出流、验本地 mock LLM，最后自动清理进程；
+4. 按第三节准备权重与资产，然后**跑一键冒烟** `PYTHON_BIN=<你的python> bash scripts/smoke_all.sh`：它会自检、跑 38 个单测、起两个服务、模拟抖音官方回调、核对拦截日志和 25 fps 出流、验本地 mock LLM 与离线口播编排，最后自动清理进程；
 5. 按 `PLAN.md` 第四节的开发步调接下一步任务。
 
 > **注意**：队友的素材（基座视频、克隆音色录音、参考文本等）放在 `data/`，涉及授权与隐私，**不入库、不推公开仓库**，需要时由队友单独提供。`数字人底图/` 里的三视图设定图是例外，已入库供 `scripts/prepare_avatar_image.py` 复现裁图。
@@ -158,7 +159,7 @@ python tests/whep_smoke.py --text "仙湖茶怎么泡最好喝"       # 应检�
 ## 四、启动离线视频线（Duix-Avatar）
 
 > 这一节和直播**无关**：`Duix-Avatar` 是离线口播视频合成后端，负责把队友给的文稿变成"数字人开口说话"的 `.mp4` 片段，再交给队友剪辑成片。下面三个 Docker 容器是这条离线线的运行时服务（TTS / 音色与形象克隆 / 视频合成），不是测试工具，也不会推流。
-> 目前这几条 `curl` 只是记录接口用法；把它们封装成一键批处理脚本是 `PLAN.md` 第四节第 2 项的开发任务，尚未实现。开发阶段拉起容器只为了联调这个脚本。
+> 封装这四步的批处理脚本已实现（`scripts/offline_pipeline.py`，见第十节），开发阶段用本地 mock 服务验证编排；真实容器起来后只需换 URL 跑一遍。
 
 ### 1. 起三个 Docker 服务
 
@@ -208,7 +209,7 @@ curl -X POST http://127.0.0.1:8383/easy/submit -H 'Content-Type: application/jso
 curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 ```
 
-参考实现见 `Duix-Avatar/src/main/service/{model,voice,video}.js`。**封装这份调用链的批处理脚本属于下一步开发任务，尚未实现。**
+参考实现见 `Duix-Avatar/src/main/service/{model,voice,video}.js`。**封装这份调用链的批处理脚本已实现**：`scripts/offline_pipeline.py`（见第十节）。
 
 ## 五、待接入的技术模块
 
@@ -216,9 +217,9 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 | --- | --- | --- |
 | 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/xianhu_rag.py` + `LiveTalking/llm.py`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | **已接入**（17 个单测 + WHEP 实链路验证） |
 | **真正直播** | RTMP 推流到平台（推流地址）+ 抖音官方弹幕推送资质与回调配置；弹幕网关这一端已就绪 | **未开始**，见第零节第 1 项与第七节 |
-| 离线批处理脚本 | 封装上文四个 API + 合规词表，输入文稿列表，输出 `.mp4` 目录 | 下一步（PLAN.md 第四节第 2 项，离线线） |
+| 离线批处理脚本 | `scripts/offline_pipeline.py`：封装四个 API + 合规词表，输入文稿输出 `.mp4` | **编排已跑通**（本地 mock 验证，7/7 一键冒烟） |
 | 实时线形象 | `LiveTalking/data/avatars/xianhu_v1/`（`genavatar.py` 生成，不入库） | **已完成**，可用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 复验 |
-| 离线线形象与克隆音色 | Duix-Avatar `preprocess_and_tran` 注册 + 批处理脚本 | 待做（镜像未拉、compose 卷路径待改） |
+| 离线线形象与克隆音色 | Duix-Avatar `preprocess_and_tran` 注册 + 真实服务联调 | 待做（Docker 权限：zjw 不在 docker 组） |
 | WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
 
 ## 六、迁移到部署机的检查清单
@@ -303,7 +304,7 @@ curl -X POST http://127.0.0.1:8090/live_data_callback \
 PYTHON_BIN=<你的 python> bash scripts/smoke_all.sh    # 在仓库根跑
 ```
 
-依次做：环境自检 → 37 个单测 → 起 LiveTalking 与弹幕网关 → WHEP 建会话 → 发三条模拟官方回调 → 断言转发/丢弃/25 fps 出流 → 核对合规拦截日志 → 用本地 mock LLM 验完整 chat 链路 → 自动清理进程与端口。可外置 `PYTHON_BIN`、`CUDA_VISIBLE_DEVICES`、`LIVE_PORT`、`DANMU_PORT`，不写死 conda 路径或仓库绝对路径。
+依次做：环境自检 → 38 个单测 → 起 LiveTalking 与弹幕网关 → WHEP 建会话 → 发三条模拟官方回调 → 断言转发/丢弃/25 fps 出流 → 核对合规拦截日志 → 用本地 mock LLM 验完整 chat 链路 → 用本地 mock Duix-Avatar 验离线口播编排 → 自动清理进程与端口。可外置 `PYTHON_BIN`、`CUDA_VISIBLE_DEVICES`、`LIVE_PORT`、`DANMU_PORT`，不写死 conda 路径或仓库绝对路径。
 
 ### 3. 本地 mock LLM（无需任何 API Key）
 
@@ -346,6 +347,41 @@ PYTHONPATH=avatars/musetalk/utils CUDA_VISIBLE_DEVICES=0 \
 ```
 生成的资产在 `LiveTalking/data/avatars/xianhu_v1/`（不入库，见 `.gitignore`）。`scripts/prepare_avatar_image.py` 保留作三视图静态形象的备选方案。
 
-**仍在推进**：Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取，compose 的卷路径需按部署机改；离线线音色注册与批量合成脚本未实现。
+**仍在推进**：Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取（本机 `zjw` 不在 `docker` 组、`sudo` 需密码）；离线线音色注册与真实容器联调待做，编排脚本已就绪（见第十节）。
 
 注意音色不是 mp4：`mp4` 是基座视频容器，克隆音色要的是音频（`.wav` 优先，`.m4a` 可转）。Duix-Avatar 把 10 秒视频拆成静音视频（`8383/easy/submit` 的 `video_url`）和音轨（`18180/v1/preprocess_and_tran` 的 `reference_audio`），一次提交同时得到形象与音色。
+
+## 十、离线口播批处理脚本与真实服务联调
+
+`scripts/offline_pipeline.py` 把第四节那四个 API 串成一条命令链，并**复用实时线的同一份合规词表**（`LiveTalking/xianhu_rag.py` 的 `sanitize`），保证两条线口径一致：
+
+```bash
+# ① 一次性注册克隆音色（相对 voice/data 卷的参考音频路径）
+python scripts/offline_pipeline.py register --audio origin_audio/xianhu_voice.wav
+
+# ② 文稿 → 克隆音色 wav → 口播 mp4
+python scripts/offline_pipeline.py synthesize --text "仙湖茶怎么泡最好喝？" --out /tmp/offline_out
+python scripts/offline_pipeline.py synthesize --file 文稿.txt --out /tmp/offline_out   # 每行一条
+```
+
+可外置：`TTS_URL`（默认 `http://127.0.0.1:18180`）、`F2F_URL`（默认 `http://127.0.0.1:8383/easy`）、`DUIX_DATA_DIR`（默认 `~/duix_avatar_data`）、`DUIX_VOICE_FILE`（音色参数 json）、`DUIX_BASE_VIDEO`（`face2face/temp` 下的底板视频文件名）、`DUIX_URL_PREFIX`（`submit` 的 `audio_url`/`video_url` 前缀，按服务端实际路径约定调整）。
+
+**本地验证（无需 Docker）**：`scripts/mock_duix.py` 在同一端口模拟 `/v1/*` 与 `/easy/*`，`python scripts/smoke_offline.py` 自动起 mock 并断言音色注册、极限词替换、`invoke` 带音色参数、`submit` 参数、轮询后输出 mp4；已并入 `smoke_all.sh` 第 6 步。
+
+**素材已备好**（`data/` 不入库）：
+```bash
+export DUIX_DATA_DIR=~/duix_avatar_data
+mkdir -p "$DUIX_DATA_DIR"/voice/data/origin_audio "$DUIX_DATA_DIR"/face2face/temp
+ffmpeg -y -i data/音色/语音.m4a -ac 1 -ar 16000 -c:a pcm_s16le \
+  "$DUIX_DATA_DIR/voice/data/origin_audio/xianhu_voice.wav"
+ffmpeg -y -i data/数字人基座视频/数字人.mp4 -an -c:v libx264 -pix_fmt yuv420p \
+  "$DUIX_DATA_DIR/face2face/temp/xianhu_base.mp4"
+```
+
+**真实服务联调（当前卡在 Docker 权限）**：`Duix-Avatar/deploy/docker-compose-dev.yml` 是我们按 Linux 改好的 compose（官方 `docker-compose-5090.yml` 的卷是 `d:/duix_avatar_data/...` Windows 路径）。需要管理员把开发用户加入 docker 组后重新登录：
+```bash
+sudo usermod -aG docker $USER     # 需管理员执行，然后重新登录
+export DUIX_DATA_DIR=~/duix_avatar_data
+docker compose -f Duix-Avatar/deploy/docker-compose-dev.yml up -d
+```
+容器起好后依次跑上面的 `register`、`synthesize`，并检查 `18180` / `8383` 端口与 `DUIX_URL_PREFIX` 是否符合服务端实际路径；合成出的 `.mp4` 交给队友做后期。
