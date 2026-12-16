@@ -330,7 +330,7 @@ python app.py --model musetalk --avatar_id fusion_test --transport webrtc \
 | --- | --- | --- |
 | `data/数字人基座视频/数字人.mp4` | 数字人形象（Duix-Avatar 注册 / `genavatar.py` 输入） | 实测 10.08 秒、1280×720、24fps、h264+aac，正脸、光照均匀、头部基本静止 |
 | `data/音色/语音.m4a` | 参赛团队女生的克隆音色参考 | 干净干声，官方接口要 `.wav`，用 ffmpeg 从 m4a 转一次即可 |
-| `data/音色/文本.txt` | 参考音频对应的文本 | 目前为空，需队友补上 |
+| `data/音色/文本.txt` | 参考音频对应的文本 | 目前为空；**不阻塞**，Duix-Avatar 的 `preprocess_and_tran` 会自动 ASR 返回 `reference_audio_text`，想要更准可让队友补一份转写 |
 | `数字人底图/三视图*.jpg` | 形象设定图（已入库） | 正/侧/后三视图，`scripts/prepare_avatar_image.py` 从三视图1 裁出正脸上半身做静态形象试验 |
 
 **已完成的准备**：`scripts/fetch_avatar_weights.sh` 补齐 `genavatar.py` 所需的三个权重（`face-parse-bisent` 两个 + `s3fd`），`scripts/prepare_avatar_image.py` 能生成 `00000000.png` 形式的 PNG 帧序列。**仍在推进**：`genavatar.py` 还缺 `face_recognition` 与 `face_detection` 两个 Python 依赖；Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取，compose 的卷路径需按部署机改。
