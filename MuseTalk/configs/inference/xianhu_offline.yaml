@@ -1,0 +1,13 @@
+# 离线口播渲染配置：复用已生成的 xianhu_v1 资产，跳过耗时预处理
+# 用法（在 MuseTalk/ 下）：
+#   python -m scripts.realtime_inference --inference_config configs/inference/xianhu_offline.yaml \
+#     --version v15 --unet_model_path ./models/musetalkV15/unet.pth \
+#     --unet_config ./models/musetalkV15/musetalk.json --vae_type sd-vae \
+#     --skip_save_images --gpu_id 0
+# audio_clips 可换成任意 wav；preparation 必须为 False（资产由 genavatar.py 预计算）
+xianhu_v1:
+  preparation: False
+  bbox_shift: 0
+  video_path: "data/video/yongen.mp4"
+  audio_clips:
+    audio_0: "/tmp/xianhu_tts.wav"

@@ -34,6 +34,8 @@ face_recognition_models==0.3.0
 setuptools==80.10.2
 librosa==1.0.1
 numpy==2.5.5
+# 复用 MuseTalk/scripts/realtime_inference.py 做无 Docker 离线渲染时需要
+omegaconf==2.4.0
 openai==3.63.0
 opencv-python-headless==5.1.0.95
 python-dotenv==1.2.4

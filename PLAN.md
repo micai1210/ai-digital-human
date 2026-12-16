@@ -100,7 +100,7 @@
 
 按纯技术任务拆分为三步：
 1. **第一步（RAG + 合规接入实时线，已完成）**：`LiveTalking/xianhu_rag.py` 提供内存级检索、三类敏感意图硬拦截、极限词替换与拦截日志；`llm.py` 已接入，17 个单测与 WHEP 实链路（稳定 25 fps）验证通过；
-2. **第二步（离线口播批处理脚本，编排已完成）**：`scripts/offline_pipeline.py` 已封装四个 API 并复用合规词表，用 `scripts/mock_duix.py` 跑通“文本 → wav → mp4”编排并并入一键冒烟；素材已转码备好。**剩余**真实容器联调卡在本机 Docker 权限（`zjw` 不在 `docker` 组、`sudo` 需密码），需管理员加组后按 `QUICKSTART.md` 第十节起 `docker-compose-dev.yml` 并复验；
+2. **第二步（离线口播，已完成）**：`scripts/offline_pipeline.py` 封装 Duix-Avatar 四个 API 并复用合规词表，用本地 mock 跑通编排；更重要的是 `scripts/offline_musetalk.py` 走 **MuseTalk 现成离线推理 + `xianhu_v1` 资产 + EdgeTTS**，完全绕过 Docker，实测产出 1280×720 / 25fps 的真实口播 mp4。Docker 权限不再是硬阻塞，Duix-Avatar 真实容器联调降为可选项（见 `QUICKSTART.md` 第十节末）。**剩余**只是把 EdgeTTS 换成团队女生的克隆音色（本地 TTS 引擎，也不需要 Docker）；
 3. **第三步（正式形象与迁移打包）**：拿到队友录好的视频和参考音频后完成形象/音色注册与 MuseTalk 资产预处理，整理依赖锁定文件、权重拉取脚本与 compose 配置，交付部署机运行。
 
 **尚未补齐的缺口：真正直播。** 上面说的实时线"已跑通"只指本机开发环境的 WebRTC/WHEP 链路，**没有推流到任何平台、也没有真正接到抖音弹幕**。弹幕接入层已经做完：`danmu/gateway.py` 的接入口对齐抖音开放平台「直播间评论互动数据」的回调形态（`X-Msg-Type: live_comment` + 数组正文），做完归一化、去重、限流、提问筛选后转成 `/human` 的 `type=chat` 请求，18 个单测 + 实链路验证通过；开发期用模拟回调驱动。

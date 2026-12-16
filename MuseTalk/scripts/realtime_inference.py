@@ -13,7 +13,14 @@ from transformers import WhisperModel
 
 from musetalk.utils.face_parsing import FaceParsing
 from musetalk.utils.utils import datagen
-from musetalk.utils.preprocessing import get_landmark_and_bbox, read_imgs
+# preparation=False（复用预计算 Avatar 资产）时不需要预处理模块，
+# 它会在 import 时无条件初始化 mmpose/DWPose 与 SFD 检测器；延迟到 prepare_material 再导入。
+def read_imgs(img_list):
+    frames = []
+    print('reading images...')
+    for img_path in tqdm(img_list):
+        frames.append(cv2.imread(img_path))
+    return frames
 from musetalk.utils.blending import get_image_prepare_material, get_image_blending
 from musetalk.utils.utils import load_all_model
 from musetalk.utils.audio_processor import AudioProcessor
@@ -162,6 +169,7 @@ class Avatar:
         input_img_list = sorted(glob.glob(os.path.join(self.full_imgs_path, '*.[jpJP][pnPN]*[gG]')))
 
         print("extracting landmarks...")
+        from musetalk.utils.preprocessing import get_landmark_and_bbox
         coord_list, frame_list = get_landmark_and_bbox(input_img_list, self.bbox_shift)
         input_latent_list = []
         idx = -1
@@ -286,7 +294,8 @@ class Avatar:
                 time.time() - start_time))
 
         if out_vid_name is not None and args.skip_save_images is False:
-            # optional
+            # preparation=False 复用已有资产时 __init__ 不会创建 vid_output，这里补上
+            os.makedirs(self.video_out_path, exist_ok=True)
             cmd_img2video = f"ffmpeg -y -v warning -r {fps} -f image2 -i {self.avatar_path}/tmp/%08d.png -vcodec libx264 -vf format=yuv420p -crf 18 {self.avatar_path}/temp.mp4"
             print(cmd_img2video)
             os.system(cmd_img2video)

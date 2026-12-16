@@ -19,8 +19,10 @@
 | 已完成 | 可移植依赖约束 + 环境自检 + 一键冒烟 + 本地 mock LLM：`scripts/` 与 `LiveTalking/constraints.txt`，**不用 API Key、不用 conda/5090 也能验完整 chat 链路**（见第八节） |
 | 已完成 | **正式数字人形象** `xianhu_v1`：用队友的 10 秒基座视频跑 `genavatar.py` 生成 241 帧资产，已验证 25.1 fps 全链路（见第九节） |
 | 已完成 | **离线口播批处理脚本** `scripts/offline_pipeline.py`：封装四个 API + 复用合规词表，用本地 mock 服务跑通「注册音色 → 文稿 → wav → mp4」编排（见第十节） |
+| 已完成 | **不用 Docker 的离线口播**：`scripts/offline_musetalk.py` 复用 `xianhu_v1` 资产与 MuseTalk v1.5 推理，EdgeTTS 出声，实测产出 1280×720 / 25fps / h264+aac 的真实口播 mp4（见第十节末） |
 | **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
-| 未完成 | **真实 Duix-Avatar 服务**：本机 `zjw` 不在 `docker` 组、`sudo` 需密码，镜像拉不下来；素材已备好，服务起来后只需跑 `register` + `synthesize` 复验 |
+| 未完成 | **克隆音色**：离线口播目前用 EdgeTTS 占位；要换成团队女生的音色，需本地跑一个 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS），同样不需要 Docker |
+| 未完成（可选） | Duix-Avatar 真实容器联调：本机 `zjw` 不在 `docker` 组、`sudo` 需密码，镜像拉不下来；**已不是硬阻塞**，有 MuseTalk 替代路径 |
 | 未完成 | 部署机迁移 |
 
 **注意**：文档里"实时线已跑通"指的是**本机开发环境的 WebRTC 链路**，不等于已经开播。真正直播还差这些（详见第三节末）：
@@ -217,9 +219,10 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 | --- | --- | --- |
 | 仙湖茶知识库检索 + 双层合规过滤 | `LiveTalking/xianhu_rag.py` + `LiveTalking/llm.py`，送 `put_msg_txt` 前过滤；离线脚本复用同一份词表 | **已接入**（17 个单测 + WHEP 实链路验证） |
 | **真正直播** | RTMP 推流到平台（推流地址）+ 抖音官方弹幕推送资质与回调配置；弹幕网关这一端已就绪 | **未开始**，见第零节第 1 项与第七节 |
-| 离线批处理脚本 | `scripts/offline_pipeline.py`：封装四个 API + 合规词表，输入文稿输出 `.mp4` | **编排已跑通**（本地 mock 验证，7/7 一键冒烟） |
+| 离线批处理脚本 | `scripts/offline_pipeline.py`（Duix-Avatar API）/ `scripts/offline_musetalk.py`（MuseTalk 直接渲染） | **两条都跑通**，后者无需 Docker，已产出真实 mp4 |
 | 实时线形象 | `LiveTalking/data/avatars/xianhu_v1/`（`genavatar.py` 生成，不入库） | **已完成**，可用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 复验 |
-| 离线线形象与克隆音色 | Duix-Avatar `preprocess_and_tran` 注册 + 真实服务联调 | 待做（Docker 权限：zjw 不在 docker 组） |
+| 离线线形象 | `xianhu_v1` 资产已生成，MuseTalk 直接渲染已验证 | **已完成** |
+| 克隆音色 | 本地 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS）替换 EdgeTTS | 待做，不需要 Docker |
 | WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
 
 ## 六、迁移到部署机的检查清单
@@ -347,7 +350,7 @@ PYTHONPATH=avatars/musetalk/utils CUDA_VISIBLE_DEVICES=0 \
 ```
 生成的资产在 `LiveTalking/data/avatars/xianhu_v1/`（不入库，见 `.gitignore`）。`scripts/prepare_avatar_image.py` 保留作三视图静态形象的备选方案。
 
-**仍在推进**：Duix-Avatar 的 `guiji2025/*` 镜像尚未拉取（本机 `zjw` 不在 `docker` 组、`sudo` 需密码）；离线线音色注册与真实容器联调待做，编排脚本已就绪（见第十节）。
+**仍在推进**：克隆音色（本地 TTS 引擎替换 EdgeTTS）与可选的 Duix-Avatar 真实容器联调；编排脚本与不用 Docker 的渲染路径都已就绪（见第十节）。
 
 注意音色不是 mp4：`mp4` 是基座视频容器，克隆音色要的是音频（`.wav` 优先，`.m4a` 可转）。Duix-Avatar 把 10 秒视频拆成静音视频（`8383/easy/submit` 的 `video_url`）和音轨（`18180/v1/preprocess_and_tran` 的 `reference_audio`），一次提交同时得到形象与音色。
 
@@ -385,3 +388,23 @@ export DUIX_DATA_DIR=~/duix_avatar_data
 docker compose -f Duix-Avatar/deploy/docker-compose-dev.yml up -d
 ```
 容器起好后依次跑上面的 `register`、`synthesize`，并检查 `18180` / `8383` 端口与 `DUIX_URL_PREFIX` 是否符合服务端实际路径；合成出的 `.mp4` 交给队友做后期。
+
+### 不用 Docker 的替代路径（已跑通，推荐）
+
+Duix-Avatar 的三个服务都是 Docker 镜像，服务端源码不在仓库里；但**离线口播不必依赖它们**：`MuseTalk` 自带离线推理脚本，且我们已经有 `genavatar.py` 生成的 `xianhu_v1` 预计算资产。
+
+```bash
+python scripts/offline_musetalk.py --text "仙湖茶怎么泡最好喝？" --out /tmp/out
+python scripts/offline_musetalk.py --audio /tmp/已有配音.wav --out /tmp/out
+```
+
+链路：复用实时线的合规词表清洗文稿 → EdgeTTS 生成 16k wav（或直接传现成音频）→ 写临时 `preparation: False` 配置 → 跑 `MuseTalk/scripts/realtime_inference.py --version v15`（`FusedMuseTalk` 融合推理）→ ffmpeg 合成带音轨的 mp4。脚本会自动把 `LiveTalking/data/avatars/xianhu_v1` 资产和 `face-parse-bisent` 权重同步到 MuseTalk 期望的目录。
+
+**实测**：1280×720、25fps、h264+aac，9.26 秒文稿产出约 1.1 MB mp4；231/115 帧推理约 3~7 秒。合规清洗与实时线同源（`100%通过农残检测` 会变成 `经农残检测合格`）。
+
+为此修了上游三处兼容问题（都在我们已改动过的文件上，别的机器复现时留意）：
+- `scripts/realtime_inference.py` 把 `musetalk.utils.preprocessing` 的导入延迟到 `prepare_material()`，并在合成前创建 `vid_output/`；否则复用资产时仍会无条件初始化 mmpose/DWPose 与 SFD；
+- `musetalk/utils/face_parsing/resnet.py` 的 `torch.load` 加 `weights_only=False`（`resnet18-5c106cde.pth` 是旧版 tar 格式，torch 2.6+ 默认拒绝）；
+- **必须用 `livetalking` 环境跑**（numpy 2.5.5），`genavatar.py` 生成的 `coords.pkl` / `mask_coords.pkl` 用 numpy 2.x 序列化，musetalk 环境的 numpy 1.23.5 会报 `No module named 'numpy._core'`；该环境只需额外装 `omegaconf`。
+
+目前配音用 EdgeTTS 占位；要换成团队女生的克隆音色，本地跑一个 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS）生成 wav 后用 `--audio` 传入即可，**同样不需要 Docker**。
