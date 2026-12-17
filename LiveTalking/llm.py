@@ -21,6 +21,13 @@ LLM_PROVIDERS = {
         "base_url": "https://api.orcarouter.ai/v1",
         "default_model": "orcarouter/auto",
     },
+    "deepseek": {
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "base_url": "https://api.deepseek.com",
+        "default_model": "deepseek-v4-flash",
+        # 口语回答要低延迟，关闭默认打开的思考模式（否则先出 reasoning_content）
+        "extra_body": {"thinking": {"type": "disabled"}},
+    },
     # 本地 OpenAI-compatible 服务（mock_llm.py / Ollama / vLLM 等），
     # 无 API Key 也能跑通完整 chat 链路；地址由 LLM_BASE_URL 覆盖。
     "local": {
@@ -59,7 +66,14 @@ def _llm_client(opt):
     api_key = os.getenv(cfg['api_key_env'])
     if _llm_provider(opt) == 'local' and not api_key:
         api_key = 'EMPTY'  # OpenAI 客户端要求非空，本地服务不校验
-    return OpenAI(api_key=api_key, base_url=_llm_base_url(opt))
+    return OpenAI(api_key=api_key, base_url=_llm_base_url(opt),
+                  timeout=float(os.getenv('LLM_TIMEOUT', '30')), max_retries=1)
+
+
+def _llm_extra_body(opt) -> dict:
+    """Provider-specific request fields (e.g. DeepSeek thinking switch)."""
+    cfg = LLM_PROVIDERS.get(_llm_provider(opt), LLM_PROVIDERS['dashscope'])
+    return dict(cfg.get('extra_body', {}))
 
 
 def _llm_model(opt) -> str:
@@ -111,13 +125,17 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
         model = _llm_model(opt)
         end = time.perf_counter()
         logger.info(f"llm Time init: {end-start}s,{message}")
-        completion = client.chat.completions.create(
+        create_kwargs = dict(
             model=model,
             messages=build_messages(message, items),
             stream=True,
             # Display token usage in the last line of the streamed response.
-            stream_options={"include_usage": True}
+            stream_options={"include_usage": True},
         )
+        extra_body = _llm_extra_body(opt)
+        if extra_body:
+            create_kwargs['extra_body'] = extra_body
+        completion = client.chat.completions.create(**create_kwargs)
         result=""
         first = True
         for chunk in completion:

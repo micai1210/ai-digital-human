@@ -28,7 +28,7 @@
 **注意**：文档里"实时线已跑通"指的是**本机开发环境的 WebRTC 链路**，不等于已经开播。真正直播还差这些（详见第三节末）：
 1. RTMP 推流到真实平台（需要平台推流地址，属于对外动作，留到部署阶段确认后再测）；
 2. 抖音官方弹幕推送：入驻开放平台、创建直播小玩法、提案审核、申请「直播间评论互动数据」能力、后端部署抖音云，再把回调地址配到平台（详见第七节）；弹幕网关这一端已经就绪；
-3. `DASHSCOPE_API_KEY`（或 `--llm_provider` 指定其它服务），常规问题才能走真实 LLM，现在无 Key 时用知识库内容兜底；
+3. 真实 LLM Key（`DASHSCOPE_API_KEY` 或 `DEEPSEEK_API_KEY`），常规问题才能走真实 LLM；无 Key 时读知识库原文兜底，见第八节第 4 小节；
 4. 迁到部署机（卡型/驱动确定后按第六节清单走）。
 
 正式的 Avatar 资产与克隆音色都已完成，见第九/十一节，不再阻塞。
@@ -233,7 +233,7 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 - [ ] `CUDA_VISIBLE_DEVICES` / `NVIDIA_VISIBLE_DEVICES`、端口、API Key 全部走环境变量或外置配置
 - [ ] 依赖锁死版本，尤其 `diffusers==0.30.2`、`transformers==4.46.2`
 - [ ] 先跑 `python scripts/check_env.py` 确认目标机的 torch/CUDA 与硬约束，再用 `bash scripts/smoke_all.sh` 复跑一次 25 fps 冒烟；Duix-Avatar 用一段短文本跑通「invoke → submit → query」
-- [ ] 无 Key 时可用 `--llm_provider local` 配 `scripts/mock_llm.py` 验证 chat 链路；正式上线再配 `DASHSCOPE_API_KEY`（或 `ORCAROUTER_API_KEY`）并用 `--llm_provider` 选 provider
+- [ ] 无 Key 时可用 `--llm_provider local` 配 `scripts/mock_llm.py` 验证 chat 链路；正式上线再配 `DEEPSEEK_API_KEY`（或 `DASHSCOPE_API_KEY`）并用 `--llm_provider` 选 provider
 - [ ] RTMP 推流用真实平台地址验证（属于对外动作，需先确认）
 - [ ] 抖音官方弹幕能力申请通过后，把回调地址配到平台，并打开 `DANMU_TOKEN`
 
@@ -291,7 +291,7 @@ curl -X POST http://127.0.0.1:8090/live_data_callback \
 
 - 申请资质与能力、部署抖音云后端、配置回调地址；打开 `DANMU_TOKEN` 防止回调地址被滥用；
 - 若官方回调字段与这里假设的不同，**只改 `danmu/gateway.py` 的 `normalize()`**，其余链路不动；
-- 配 `DASHSCOPE_API_KEY` 让常规问题走真实 LLM；
+- 配 `DEEPSEEK_API_KEY` 或 `DASHSCOPE_API_KEY` 让常规问题走真实 LLM（见第八节第 4 小节）；
 - RTMP 推流（见第六节清单）。
 
 ## 八、本地工具与「无 Key 也能验」的完整链路
@@ -327,7 +327,29 @@ python app.py --model musetalk --avatar_id fusion_test --transport webrtc \
 - `python scripts/smoke_llm.py` 自动起 mock 并断言：Prompt 含 `xianhu_kb_010`、system 含合规约束、流式切句、极限词替换为 `经农残检测合格`、写 `scene=llm` 拦截日志；
 - 也可把 `LLM_BASE_URL` 指向 Ollama / vLLM 等任意本地 OpenAI-compatible 服务。
 
-这样**常规弹幕问答 → RAG 拼 Prompt → LLM 流式输出 → 播报前过滤**整条链路，在本地就能验证和演示；等拿到 `DASHSCOPE_API_KEY` 只需换 `--llm_provider`。
+这样**常规弹幕问答 → RAG 拼 Prompt → LLM 流式输出 → 播报前过滤**整条链路，在本地就能验证和演示；等拿到真实 Key 只需换 `--llm_provider`。
+
+### 4. 接真实 LLM（DashScope / DeepSeek）
+
+`llm.py` 内置三个 provider，都走 OpenAI-compatible 协议，切换只改启动参数：
+
+| provider | 环境变量 | 默认模型 | base_url |
+| --- | --- | --- | --- |
+| `dashscope`（默认） | `DASHSCOPE_API_KEY` | `qwen-plus` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `deepseek-v4-flash` | `https://api.deepseek.com` |
+| `local` | 无需 Key | `local-mock` | `http://127.0.0.1:8100/v1` |
+
+```bash
+export DEEPSEEK_API_KEY='<你的 key>'      # 只在环境变量里，绝不写进代码或提交
+cd LiveTalking
+python app.py --model musetalk --avatar_id xianhu_v1 --transport webrtc \
+    --tts edgetts --llm_provider deepseek --listenport 8010
+# 需要换模型名时加 --llm_model deepseek-v4-pro
+```
+
+注意：DeepSeek 的 `deepseek-v4-flash` 默认开启思考模式，会先吐思维链再吐正文，直播口播延迟明显；`llm.py` 已自动带 `extra_body={"thinking":{"type":"disabled"}}` 关闭。请求超时默认 30 秒（`LLM_TIMEOUT` 可调），超时后用知识库内容兜底，不会让整场静音。
+
+> DeepSeek 也提供 Anthropic 格式端点（`https://api.deepseek.com/anthropic`），可以用 `anthropic` 库调用；但我们的 `llm.py` 是按 OpenAI 流式 chunk 解析的，且 DeepSeek 的 OpenAI 兼容端点同样可用，所以没必要为它引入第二套 SDK。**Anthropic 官方 API 并不提供 DeepSeek 模型**，是 DeepSeek 单向兼容 Anthropic 格式。
 
 ## 九、形象与音色素材（制作中）
 

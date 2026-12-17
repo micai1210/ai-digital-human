@@ -132,6 +132,17 @@ class LocalProviderTests(unittest.TestCase):
         self.assertEqual(llm._llm_base_url(SimpleNamespace(llm_provider='dashscope')),
                          'https://dashscope.aliyuncs.com/compatible-mode/v1')
 
+    def test_deepseek_provider(self):
+        opt = SimpleNamespace(llm_provider='deepseek', llm_model='')
+        self.assertEqual(llm._llm_base_url(opt), 'https://api.deepseek.com')
+        self.assertEqual(llm._llm_model(opt), 'deepseek-v4-flash')
+        # 直播口播要低延迟，必须关闭 DeepSeek 默认的思考模式
+        self.assertEqual(llm._llm_extra_body(opt),
+                         {'thinking': {'type': 'disabled'}})
+        with patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'sk-test'}, clear=False):
+            client = llm._llm_client(opt)
+        self.assertEqual(str(client.base_url).rstrip('/'), 'https://api.deepseek.com')
+
     def test_local_client_needs_no_api_key(self):
         opt = SimpleNamespace(llm_provider='local', llm_model='')
         with patch.dict(os.environ, {'LLM_BASE_URL': 'http://127.0.0.1:9999/v1',
