@@ -1,5 +1,6 @@
 import time
 import asyncio
+import os
 import numpy as np
 import resampy
 import soundfile as sf
@@ -17,7 +18,19 @@ class EdgeTTS(BaseTTS):
         voice = self.opt.REF_FILE or "zh-CN-YunxiaNeural" 
         voicename = textevent.get('tts', {}).get('ref_file',voice) #self.opt.REF_FILE #"zh-CN-YunxiaNeural"
         t = time.time()
-        asyncio.new_event_loop().run_until_complete(self.__main(voicename,text))
+        loop = asyncio.new_event_loop()
+        timeout = float(os.getenv('TTS_TIMEOUT', '15'))
+        try:
+            loop.run_until_complete(asyncio.wait_for(self.__main(voicename, text),
+                                                     timeout=timeout))
+        except asyncio.TimeoutError:
+            # 在线服务卡住时不能把 TTS 线程堵死，丢掉这句、清掉半截 mp3
+            logger.error(f'edgetts timeout after {timeout}s, skip: {text[:30]}')
+            self.input_stream.seek(0)
+            self.input_stream.truncate()
+            return
+        finally:
+            loop.close()
         logger.info(f'-------edge tts time:{time.time()-t:.4f}s')
         if self.input_stream.getbuffer().nbytes<=0: #edgetts err
             logger.error('edgetts err!!!!!')
@@ -60,7 +73,12 @@ class EdgeTTS(BaseTTS):
     
     async def __main(self,voicename: str, text: str):
         try:
-            communicate = edge_tts.Communicate(text, voicename)
+            communicate = edge_tts.Communicate(
+                text, voicename,
+                connect_timeout=int(os.getenv('TTS_CONNECT_TIMEOUT', '5')),
+                receive_timeout=int(os.getenv('TTS_RECEIVE_TIMEOUT', '10')),
+                max_retries=1,
+            )
 
             #with open(OUTPUT_FILE, "wb") as file:
             first = True

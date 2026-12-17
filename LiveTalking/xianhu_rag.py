@@ -52,6 +52,18 @@ SENTENCE_BREAK = ',.!;:，。！？：；'
 # 低于此分数视为无关提问，不把噪声资料拼进 Prompt
 MIN_SCORE = 0.5
 
+# 送 TTS 前的文本清洗与舒适句长：短于下限攒着保语义，超过上限即使没标点也要断，
+# 否则一句长回答会一直攒到整段结束才出首包。
+TTS_MIN_SENTENCE_LEN = 10
+TTS_MAX_SENTENCE_LEN = int(os.getenv('TTS_MAX_SENTENCE_LEN', '60'))
+_SOFT_BREAK = '、 \t'
+_HTML_TAG = re.compile(r'<[^>]{1,200}>')
+_URL = re.compile(r'https?://\S+|www\.\S+')
+_MARKDOWN = re.compile(r'[*`#>_~\[\](){}|\\]')
+_BAD_CHAR = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd\ufffe\uffff]')
+_SYMBOL = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D\uE000-\uF8FF]')
+_REPEAT_PUNCT = re.compile(r'([,!?，。！？：；])\1+')
+
 
 def _bigrams(text: str) -> set[str]:
     text = re.sub(r'[^\u4e00-\u9fffA-Za-z0-9]', '', text)
@@ -89,6 +101,36 @@ def clean_for_speech(text: str) -> str:
     text = re.sub(r'【[^】]*】', '', text)
     text = re.sub(r'^\s*\d+[.、]\s*', '', text, flags=re.M)
     return re.sub(r'\s+', '', text).strip()
+
+
+def clean_for_tts(text: str) -> str:
+    """送 TTS 前去掉会被念出来或让合成异常的无意义内容，保留断句用的标点。"""
+    for pattern in (_HTML_TAG, _URL, _BAD_CHAR, _SYMBOL, _MARKDOWN):
+        text = pattern.sub('', text)
+    text = _REPEAT_PUNCT.sub(r'\1', text)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
+def split_for_tts(text: str, max_len: int | None = None) -> list[str]:
+    """语义优先切成 TTS 舒适长度的句子：标点处断，超长时退到顿号/空格等次选断点。"""
+    max_len = max_len or TTS_MAX_SENTENCE_LEN
+    parts, buf = [], ''
+    for char in text:
+        buf += char
+        if char in SENTENCE_BREAK and len(buf) > TTS_MIN_SENTENCE_LEN:
+            parts.append(buf)
+            buf = ''
+        elif len(buf) >= max_len:
+            cut = max((buf.rfind(c) for c in _SOFT_BREAK), default=-1)
+            if cut > TTS_MIN_SENTENCE_LEN:
+                parts.append(buf[:cut + 1])
+                buf = buf[cut + 1:]
+            else:
+                parts.append(buf)
+                buf = ''
+    if buf.strip():
+        parts.append(buf.strip())
+    return parts
 
 
 class XianhuKB:

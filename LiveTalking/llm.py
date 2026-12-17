@@ -5,7 +5,8 @@ if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 from utils.logger import logger
 from xianhu_rag import (
-    XianhuKB, SENTENCE_BREAK, build_messages, clean_for_speech, log_compliance, sanitize,
+    XianhuKB, SENTENCE_BREAK, TTS_MAX_SENTENCE_LEN, build_messages, clean_for_speech,
+    clean_for_tts, log_compliance, sanitize, split_for_tts,
 )
 
 # Built-in LLM providers. Each exposes an OpenAI-compatible chat completions
@@ -83,23 +84,18 @@ def _llm_model(opt) -> str:
 
 
 def _emit(text, avatar_session, datainfo, scene: str) -> None:
-    """送 TTS 前的最后一道卡：毫秒级正则替换 + 拦截日志，不做二次 LLM 改写。"""
-    clean, hits = sanitize(text)
+    """送 TTS 前的最后一道卡：无意义符号清洗 + 合规替换 + 拦截日志，不做二次 LLM 改写。"""
+    clean, hits = sanitize(clean_for_tts(text))
     log_compliance(hits, scene)
-    avatar_session.put_msg_txt(clean, datainfo)
+    if clean:
+        avatar_session.put_msg_txt(clean, datainfo)
 
 
 def _speak(text, avatar_session, datainfo, scene: str) -> None:
-    """把一整段标准话术按标点切成短句播报，节奏与流式输出一致。"""
-    result = ""
-    for char in text:
-        result += char
-        if char in SENTENCE_BREAK and len(result) > 10:
-            logger.info(result)
-            _emit(result, avatar_session, datainfo, scene)
-            result = ""
-    if result:
-        _emit(result, avatar_session, datainfo, scene)
+    """把一整段标准话术切成 TTS 舒适长度的短句播报，节奏与流式输出一致。"""
+    for part in split_for_tts(text):
+        logger.info(part)
+        _emit(part, avatar_session, datainfo, scene)
 
 
 def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
@@ -151,7 +147,7 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
                 lastpos=0
                 #msglist = re.split('[,.!;:，。！?]',msg)
                 for i, char in enumerate(msg):
-                    if char in SENTENCE_BREAK :
+                    if char in SENTENCE_BREAK or len(result) + i + 1 - lastpos >= TTS_MAX_SENTENCE_LEN:
                         result = result+msg[lastpos:i+1]
                         lastpos = i+1
                         if len(result)>10:

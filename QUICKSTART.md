@@ -351,6 +351,10 @@ python app.py --model musetalk --avatar_id xianhu_v1 --transport webrtc \
 
 注意：DeepSeek 的 `deepseek-v4-flash` 默认开启思考模式，会先吐思维链再吐正文，直播口播延迟明显；`llm.py` 已自动带 `extra_body={"thinking":{"type":"disabled"}}` 关闭。请求超时默认 30 秒（`LLM_TIMEOUT` 可调），超时后用知识库内容兜底，不会让整场静音。
 
+**送 TTS 前的预处理**（`xianhu_rag.py` / `llm.py`）：`clean_for_tts` 去掉 HTML 标签、Markdown 符号、URL、乱码/替换符、emoji 与重复标点，保留断句标点；`split_for_tts` 按标点切句并保语义完整，超过 `TTS_MAX_SENTENCE_LEN`（默认 60 字）时退到顿号/空格等次选断点硬切，避免长句一直攒着不出首包；LLM 流式分支同样有 60 字兜底。合规词表在清洗之后执行，不因清洗漏检。
+
+**EdgeTTS 超时**（`tts/edge.py`）：`edge-tts` 默认 `receive_timeout=60`、`max_retries=2`，卡住会把 TTS 线程堵死。现显式设 `TTS_CONNECT_TIMEOUT`（默认 5）、`TTS_RECEIVE_TIMEOUT`（默认 10）、`max_retries=1`，并用 `asyncio.wait_for` 加 `TTS_TIMEOUT`（默认 15 秒）整体兜底；超时丢弃该句并清掉半截 mp3，下一句照常播报。
+
 > DeepSeek 也提供 Anthropic 格式端点（`https://api.deepseek.com/anthropic`），可以用 `anthropic` 库调用；但我们的 `llm.py` 是按 OpenAI 流式 chunk 解析的，且 DeepSeek 的 OpenAI 兼容端点同样可用，所以没必要为它引入第二套 SDK。**Anthropic 官方 API 并不提供 DeepSeek 模型**，是 DeepSeek 单向兼容 Anthropic 格式。
 
 ## 九、形象与音色素材（制作中）

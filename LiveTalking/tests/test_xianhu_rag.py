@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import llm
 import xianhu_rag
-from xianhu_rag import XianhuKB, build_messages, clean_for_speech, sanitize
+from xianhu_rag import (XianhuKB, build_messages, clean_for_speech, clean_for_tts,
+                        sanitize, split_for_tts)
 
 
 class FakeAvatar:
@@ -122,6 +123,43 @@ class ComplianceTests(unittest.TestCase):
         self.assertEqual(messages[0]['role'], 'system')
         self.assertIn('xianhu_kb_010', messages[1]['content'])
         self.assertIn('不是药品', messages[0]['content'])
+
+
+class TTSPreprocessTests(unittest.TestCase):
+    def test_clean_removes_markup_and_garbage(self):
+        raw = '<p>大家好**重点**：仙湖茶</p> https://example.com/a \ufffd🔥'
+        clean = clean_for_tts(raw)
+        self.assertIn('大家好重点：仙湖茶', clean)
+        for bad in ('<p>', '**', 'https://', '\ufffd', '🔥'):
+            self.assertNotIn(bad, clean)
+
+    def test_clean_keeps_sentence_breaks(self):
+        self.assertEqual(clean_for_tts('第一句。第二句！第三句？'),
+                         '第一句。第二句！第三句？')
+
+    def test_clean_collapses_repeated_punct(self):
+        self.assertEqual(clean_for_tts('真的吗？？？太好了！！！'),
+                         '真的吗？太好了！')
+
+    def test_split_prefers_punctuation(self):
+        parts = split_for_tts('东源仙湖茶产自广东河源东源县上莞镇，用九十度左右的水冲泡最好喝。')
+        self.assertTrue(all(len(p) <= 60 for p in parts))
+        self.assertEqual(''.join(parts),
+                         '东源仙湖茶产自广东河源东源县上莞镇，用九十度左右的水冲泡最好喝。')
+        self.assertTrue(parts[0].endswith('，'))
+
+    def test_split_bounds_long_unpunctuated(self):
+        text = '仙湖茶' * 60
+        parts = split_for_tts(text)
+        self.assertTrue(parts)
+        self.assertTrue(all(len(p) <= 60 for p in parts))
+        self.assertEqual(''.join(parts), text)
+
+    def test_split_soft_break(self):
+        text = 'A' * 50 + '、' + 'B' * 50
+        parts = split_for_tts(text, max_len=60)
+        self.assertEqual(''.join(parts), text)
+        self.assertTrue(parts[0].endswith('、'))
 
 
 class LocalProviderTests(unittest.TestCase):
