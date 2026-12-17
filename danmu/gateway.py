@@ -216,7 +216,7 @@ class DanmuGateway:
     async def welcome_loop(self):
         """后台任务：按 welcome_interval 检查是否需要欢迎语。"""
         while True:
-            await asyncio.sleep(max(0.2, min(self.welcome_interval, 5.0)))
+            await asyncio.sleep(max(0.2, min(self.welcome_interval, 1.0)))
             try:
                 await self.maybe_welcome()
             except asyncio.CancelledError:
