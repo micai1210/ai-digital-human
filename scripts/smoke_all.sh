@@ -46,7 +46,7 @@ echo "== 2/7 启动服务 =="
         > /tmp/xianhu-smoke-livetalking.log 2>&1
 ) &
 LIVE_PID=$!
-DANMU_PORT="$GW_PORT" DANMU_MIN_INTERVAL=1 LIVETALKING_URL="$LIVE_URL" \
+DANMU_PORT="$GW_PORT" DANMU_MIN_INTERVAL=1 DANMU_WELCOME_INTERVAL=0 LIVETALKING_URL="$LIVE_URL" \
     "$PYTHON_BIN" -m danmu.gateway > /tmp/xianhu-smoke-gateway.log 2>&1 &
 GW_PID=$!
 

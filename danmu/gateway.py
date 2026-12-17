@@ -18,6 +18,8 @@ POST https://webcast.bytedance.com/api/live_data/task/start 启动 live_comment
     DANMU_MAX_LENGTH         单条最大字数，默认 60
     DANMU_ONLY_QUESTIONS     默认 1，只转发疑似提问，避免刷屏
     DANMU_DEDUP_WINDOW       同文本去重窗口秒数，默认 10
+    DANMU_WELCOME_INTERVAL   空闲欢迎语间隔秒数，0 关闭，默认 10
+    DANMU_WELCOME_TEXT       空闲欢迎语，默认「欢迎来到东源仙湖茶直播间，点击下方小黄车。」
 """
 from __future__ import annotations
 
@@ -92,18 +94,26 @@ def normalize(payload, msg_type: str = '') -> list[dict]:
 
 
 class DanmuGateway:
+    DEFAULT_WELCOME = '欢迎来到东源仙湖茶直播间，点击下方小黄车。'
+
     def __init__(self, base_url: str, session_id: str = '', min_interval: float = 3.0,
                  max_length: int = 60, only_questions: bool = True,
-                 dedup_window: float = 10.0, client=None):
+                 dedup_window: float = 10.0, welcome_interval: float = 10.0,
+                 welcome_text: str = '', client=None):
         self.base_url = base_url.rstrip('/')
         self.session_id = session_id
         self.min_interval = min_interval
         self.max_length = max_length
         self.only_questions = only_questions
         self.dedup_window = dedup_window
+        self.welcome_interval = welcome_interval
+        self.welcome_text = welcome_text or self.DEFAULT_WELCOME
         self.client = client
         self.recent = deque()
         self.last_forward = 0.0
+        # 空闲欢迎语用单调时钟计时；弹幕回答或欢迎语播报都会刷新 last_active
+        self.last_active = time.monotonic()
+        self.welcome_count = 0
 
     @classmethod
     def from_env(cls):
@@ -114,6 +124,8 @@ class DanmuGateway:
             max_length=int(os.getenv('DANMU_MAX_LENGTH', '60')),
             only_questions=os.getenv('DANMU_ONLY_QUESTIONS', '1') == '1',
             dedup_window=float(os.getenv('DANMU_DEDUP_WINDOW', '10.0')),
+            welcome_interval=float(os.getenv('DANMU_WELCOME_INTERVAL', '10')),
+            welcome_text=os.getenv('DANMU_WELCOME_TEXT', ''),
         )
 
     async def ensure_client(self):
@@ -158,20 +170,59 @@ class DanmuGateway:
                 return self.session_id
         return None
 
-    async def forward(self, text: str):
+    async def forward(self, text: str, msg_type: str = 'chat'):
         session_id = await self.resolve_session()
         if not session_id:
             return False, 'no_session'
         await self.ensure_client()
         async with self.client.post(self.base_url + '/human', json={
-            'sessionid': session_id, 'text': text, 'type': 'chat',
+            'sessionid': session_id, 'text': text, 'type': msg_type,
         }) as resp:
             body = await resp.json(content_type=None)
         if body.get('code') != 0:
             # 会话可能已失效，下次重新发现
             self.session_id = ''
             return False, body.get('msg', 'forward failed')
+        self.last_active = time.monotonic()
         return True, body.get('msg', 'ok')
+
+    async def is_speaking(self):
+        """LiveTalking 的 /is_speaking 语义是 POST {sessionid}；失败时按「在说话」保守处理。"""
+        session_id = await self.resolve_session()
+        if not session_id:
+            return True
+        await self.ensure_client()
+        try:
+            async with self.client.post(self.base_url + '/is_speaking',
+                                        json={'sessionid': session_id}) as resp:
+                body = await resp.json(content_type=None)
+        except Exception:
+            return True
+        return bool(body.get('data')) if body.get('code') == 0 else True
+
+    async def maybe_welcome(self):
+        """空闲达到 welcome_interval 且数字人不在说话时，播报一段欢迎语（echo，不走 LLM）。"""
+        if self.welcome_interval <= 0:
+            return False
+        if time.monotonic() - self.last_active < self.welcome_interval:
+            return False
+        if await self.is_speaking():
+            return False
+        ok, _ = await self.forward(self.welcome_text, msg_type='echo')
+        if ok:
+            self.welcome_count += 1
+        return ok
+
+    async def welcome_loop(self):
+        """后台任务：按 welcome_interval 检查是否需要欢迎语。"""
+        while True:
+            await asyncio.sleep(max(0.2, min(self.welcome_interval, 5.0)))
+            try:
+                await self.maybe_welcome()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                pass
 
     async def process(self, payload, msg_type: str = ''):
         stats = Counter(received=0, forwarded=0)
@@ -205,7 +256,12 @@ def create_app(gateway: DanmuGateway) -> web.Application:
     app = web.Application()
 
     async def health(_):
-        return web.json_response({'code': 0, 'sessionid': gateway.session_id})
+        return web.json_response({'code': 0, 'sessionid': gateway.session_id,
+                                  'welcome_count': gateway.welcome_count})
+
+    async def start_welcome(_):
+        if gateway.welcome_interval > 0:
+            app['welcome_task'] = asyncio.create_task(gateway.welcome_loop())
 
     async def danmu(request):
         if not check_token(request):
@@ -226,11 +282,19 @@ def create_app(gateway: DanmuGateway) -> web.Application:
         return web.json_response({'code': 0, 'data': stats})
 
     async def cleanup(_):
+        task = app.get('welcome_task')
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         await gateway.close()
 
     app.router.add_get('/health', health)
     app.router.add_post('/danmu', danmu)
     app.router.add_post('/live_data_callback', callback)
+    app.on_startup.append(start_welcome)
     app.on_cleanup.append(cleanup)
     return app
 

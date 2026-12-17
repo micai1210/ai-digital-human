@@ -34,6 +34,7 @@ class FakeClient:
     def __init__(self, sessions=None, human_code=0):
         self.sessions = sessions if sessions is not None else [{'sessionid': 'sess-1'}]
         self.human_code = human_code
+        self.speaking = False
         self.posts = []
 
     def get(self, url):
@@ -41,6 +42,8 @@ class FakeClient:
 
     def post(self, url, json=None):
         self.posts.append((url, json))
+        if url.endswith('/is_speaking'):
+            return FakeResponse({'code': 0, 'data': self.speaking})
         return FakeResponse({'code': self.human_code, 'msg': 'ok'})
 
     async def close(self):
@@ -149,6 +152,47 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         gw = DanmuGateway('http://127.0.0.1:8010', min_interval=0.0, client=client)
         await gw.process([{'content': '多少钱？'}], 'live_comment')
         self.assertEqual(gw.session_id, '')
+
+
+class WelcomeTests(unittest.IsolatedAsyncioTestCase):
+    def _idle_gateway(self, **kwargs):
+        client = FakeClient()
+        gw = DanmuGateway('http://127.0.0.1:8010', min_interval=0.0, client=client, **kwargs)
+        import time as _time
+        gw.last_active = _time.monotonic() - 100
+        return gw, client
+
+    async def test_welcome_when_idle(self):
+        gw, client = self._idle_gateway(welcome_interval=10)
+        self.assertTrue(await gw.maybe_welcome())
+        self.assertEqual(gw.welcome_count, 1)
+        human = [p for url, p in client.posts if url.endswith('/human')]
+        self.assertEqual(len(human), 1)
+        self.assertEqual(human[0]['type'], 'echo')
+        self.assertIn('欢迎来到', human[0]['text'])
+        self.assertIn('小黄车', human[0]['text'])
+
+    async def test_no_welcome_when_recent_activity(self):
+        client = FakeClient()
+        gw = DanmuGateway('http://127.0.0.1:8010', min_interval=0.0, client=client,
+                          welcome_interval=10)
+        self.assertFalse(await gw.maybe_welcome())
+
+    async def test_no_welcome_when_speaking(self):
+        gw, client = self._idle_gateway(welcome_interval=10)
+        client.speaking = True
+        self.assertFalse(await gw.maybe_welcome())
+        self.assertEqual([p for u, p in client.posts if u.endswith('/human')], [])
+
+    async def test_disabled_when_interval_zero(self):
+        gw, client = self._idle_gateway(welcome_interval=0)
+        self.assertFalse(await gw.maybe_welcome())
+
+    async def test_custom_text(self):
+        gw, client = self._idle_gateway(welcome_interval=10, welcome_text='欢迎大家。')
+        self.assertTrue(await gw.maybe_welcome())
+        human = [p for url, p in client.posts if url.endswith('/human')]
+        self.assertEqual(human[0]['text'], '欢迎大家。')
 
 
 class HTTPTests(unittest.IsolatedAsyncioTestCase):

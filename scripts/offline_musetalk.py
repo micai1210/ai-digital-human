@@ -37,7 +37,13 @@ def prepare_assets():
     dst_assets = MUSE / 'results' / 'v15' / 'avatars' / AVATAR_ID
     if not src_assets.exists():
         raise SystemExit(f'找不到形象资产 {src_assets}，先跑 genavatar.py')
-    if not dst_assets.exists():
+    # 换了基座视频重跑 genavatar.py 后，LiveTalking 下资产更新而 MuseTalk 下还是旧的：
+    # 以 avator_info.json 的修改时间判断，源较新就整体重新同步
+    src_info = src_assets / 'avator_info.json'
+    dst_info = dst_assets / 'avator_info.json'
+    if not dst_assets.exists() or (src_info.exists() and src_info.stat().st_mtime >
+                                   (dst_info.stat().st_mtime if dst_info.exists() else 0)):
+        shutil.rmtree(dst_assets, ignore_errors=True)
         shutil.copytree(src_assets, dst_assets)
 
     src_w = ROOT / 'LiveTalking' / 'models' / 'face-parse-bisent'

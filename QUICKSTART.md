@@ -273,7 +273,9 @@ python -m danmu.gateway
 
 处理链：归一化 → 过滤（长度、消息类型、只留疑似提问）→ 10 秒同文本去重 → 最小间隔限流（默认 3 秒）→ `POST /human {"sessionid":..., "text":..., "type":"chat"}`。响应 `data` 里带 `received` / `forwarded` / `dropped_*` 统计，答辩时可直接展示。
 
-环境变量（全部外置）：`LIVETALKING_URL`、`LIVETALKING_SESSION_ID`、`DANMU_HOST` / `DANMU_PORT`、`DANMU_TOKEN`（设置后要求 `X-Danmu-Token` 或 Bearer 头）、`DANMU_MIN_INTERVAL`、`DANMU_MAX_LENGTH`、`DANMU_ONLY_QUESTIONS`、`DANMU_DEDUP_WINDOW`。
+环境变量（全部外置）：`LIVETALKING_URL`、`LIVETALKING_SESSION_ID`、`DANMU_HOST` / `DANMU_PORT`、`DANMU_TOKEN`（设置后要求 `X-Danmu-Token` 或 Bearer 头）、`DANMU_MIN_INTERVAL`、`DANMU_MAX_LENGTH`、`DANMU_ONLY_QUESTIONS`、`DANMU_DEDUP_WINDOW`、`DANMU_WELCOME_INTERVAL`（空闲欢迎语间隔秒数，0 关闭，默认 10）、`DANMU_WELCOME_TEXT`（默认「欢迎来到东源仙湖茶直播间，点击下方小黄车。」）。
+
+**空闲欢迎语**：没有弹幕回答且数字人不在说话时，网关每隔 `DANMU_WELCOME_INTERVAL` 秒发一条 `type=echo` 的欢迎语（不走 LLM，不占检索），播报期间会通过 `/is_speaking` 跳过；`/health` 的 `welcome_count` 可看已播次数。`smoke_all.sh` 里把它设为 0 以免干扰断言。
 
 ### 3. 开发期模拟一条官方回调
 
@@ -372,6 +374,8 @@ PYTHONPATH=avatars/musetalk/utils CUDA_VISIBLE_DEVICES=0 \
   --version v15 --gpu_id 0 --save_path data/avatars
 ```
 生成的资产在 `LiveTalking/data/avatars/xianhu_v1/`（不入库，见 `.gitignore`）。`scripts/prepare_avatar_image.py` 保留作三视图静态形象的备选方案。
+
+**换基座视频随时可以**：用新视频替换 `data/数字人基座视频/数字人.mp4`（建议同样 10 秒左右、正脸、光照均匀、头部基本静止），重跑上面的 `genavatar.py` 命令生成新资产，重启 LiveTalking 即在实时线生效；离线渲染时 `offline_musetalk.py` 会按 `avator_info.json` 的修改时间自动同步到 MuseTalk。想新旧并存就换 `--avatar_id` 名（如 `xianhu_v2`），启动时 `--avatar_id xianhu_v2`、离线时 `MUSE_AVATAR_ID=xianhu_v2`。
 
 **仍在推进**：可选的 Duix-Avatar 真实容器联调；克隆音色与不用 Docker 的渲染路径都已就绪（见第十/十一节）。
 
