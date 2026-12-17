@@ -24,6 +24,7 @@
 # 队友素材（含真人录音与基座视频），涉及授权/隐私，不入库、不推公开仓库
 /data/
 /assets/avatar_frames/
+/assets/reference_text.txt
 *.mp4
 *.mov
 *.wav

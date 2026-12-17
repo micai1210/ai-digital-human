@@ -21,7 +21,7 @@
 | 已完成 | **离线口播批处理脚本** `scripts/offline_pipeline.py`：封装四个 API + 复用合规词表，用本地 mock 服务跑通「注册音色 → 文稿 → wav → mp4」编排（见第十节） |
 | 已完成 | **不用 Docker 的离线口播**：`scripts/offline_musetalk.py` 复用 `xianhu_v1` 资产与 MuseTalk v1.5 推理，EdgeTTS 出声，实测产出 1280×720 / 25fps / h264+aac 的真实口播 mp4（见第十节末） |
 | **未完成** | **真正直播**：没有推流到任何平台，也没有接抖音官方弹幕推送（资质未申请），现在弹幕是用模拟回调喂进网关的 |
-| 未完成 | **克隆音色**：离线口播目前用 EdgeTTS 占位；要换成团队女生的音色，需本地跑一个 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS），同样不需要 Docker |
+| 已完成 | **克隆音色**：本地 fish-speech 1.5 零样本克隆（20 秒参考音频），`scripts/clone_voice.py` 产出 44.1kHz wav，已串成数字人口播 mp4；不用 Docker（见第十一节） |
 | 未完成（可选） | Duix-Avatar 真实容器联调：本机 `zjw` 不在 `docker` 组、`sudo` 需密码，镜像拉不下来；**已不是硬阻塞**，有 MuseTalk 替代路径 |
 | 未完成 | 部署机迁移 |
 
@@ -29,8 +29,9 @@
 1. RTMP 推流到真实平台（需要平台推流地址，属于对外动作，留到部署阶段确认后再测）；
 2. 抖音官方弹幕推送：入驻开放平台、创建直播小玩法、提案审核、申请「直播间评论互动数据」能力、后端部署抖音云，再把回调地址配到平台（详见第七节）；弹幕网关这一端已经就绪；
 3. `DASHSCOPE_API_KEY`（或 `--llm_provider` 指定其它服务），常规问题才能走真实 LLM，现在无 Key 时用知识库内容兜底；
-4. 正式的 Avatar 资产与克隆音色（素材已放到 `data/`，制作中，见第九节）；
-5. 迁到部署机。
+4. 迁到部署机（卡型/驱动确定后按第六节清单走）。
+
+正式的 Avatar 资产与克隆音色都已完成，见第九/十一节，不再阻塞。
 
 ### 2. 代码地图：哪些能改、哪些别动
 
@@ -40,7 +41,7 @@
 | `LiveTalking/llm.py` | **我们改写过**：`llm_response` 接入上面的模块；流式吐字送 `put_msg_txt` 前过词表 |
 | `LiveTalking/tests/test_xianhu_rag.py`、`tests/whep_smoke.py` | 我们的单测与实链路冒烟脚本，改代码后先跑这里 |
 | `danmu/gateway.py`、`danmu/test_gateway.py` | **我们写的弹幕网关**（独立进程）：接官方回调形态、归一化/去重/限流后转发 `/human type=chat`，详见第七节 |
-| `scripts/` | **我们写的工具**：`check_env.py`（换机自检）、`smoke_all.sh` / `smoke_chain.py`（一键冒烟）、`mock_llm.py` / `smoke_llm.py`（本地 mock LLM）、`offline_pipeline.py` / `mock_duix.py` / `smoke_offline.py`（离线口播编排）、`fetch_avatar_weights.sh` / `prepare_avatar_image.py`（形象预处理），详见第八/九/十节 |
+| `scripts/` | **我们写的工具**：`check_env.py`（换机自检）、`smoke_all.sh` / `smoke_chain.py`（一键冒烟）、`mock_llm.py` / `smoke_llm.py`（本地 mock LLM）、`offline_pipeline.py` / `mock_duix.py` / `smoke_offline.py`（离线口播编排）、`fetch_avatar_weights.sh` / `prepare_avatar_image.py`（形象预处理）、`offline_musetalk.py` / `clone_voice.py`（无 Docker 口播与克隆音色），详见第八/九/十/十一节 |
 | `LiveTalking/constraints.txt` | 可移植依赖约束，只锁与显卡/驱动无关的包；**torch 与 nvidia-*-cu12 故意不锁** |
 | `MuseTalk/` | 上游 fork + 7 个本地改动（`FusedMuseTalk` 融合相关），别用上游新版本覆盖 |
 | `LiveTalking/` 其余部分、`Duix-Avatar/`、`MuseTalk/` 其余部分 | 上游源码，原则上不改；要改先记到 `PLAN.md` |
@@ -222,7 +223,7 @@ curl 'http://127.0.0.1:8383/easy/query?code=<uuid>'
 | 离线批处理脚本 | `scripts/offline_pipeline.py`（Duix-Avatar API）/ `scripts/offline_musetalk.py`（MuseTalk 直接渲染） | **两条都跑通**，后者无需 Docker，已产出真实 mp4 |
 | 实时线形象 | `LiveTalking/data/avatars/xianhu_v1/`（`genavatar.py` 生成，不入库） | **已完成**，可用 `AVATAR_ID=xianhu_v1 bash scripts/smoke_all.sh` 复验 |
 | 离线线形象 | `xianhu_v1` 资产已生成，MuseTalk 直接渲染已验证 | **已完成** |
-| 克隆音色 | 本地 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS）替换 EdgeTTS | 待做，不需要 Docker |
+| 克隆音色 | `scripts/clone_voice.py`（fish-speech 1.5 零样本克隆） | **已完成**，实测 6.6s/44.1kHz wav，已接口播 mp4 |
 | WHEP 冒烟脚本入库 | `LiveTalking/tests/whep_smoke.py` | 已整理 |
 
 ## 六、迁移到部署机的检查清单
@@ -350,7 +351,7 @@ PYTHONPATH=avatars/musetalk/utils CUDA_VISIBLE_DEVICES=0 \
 ```
 生成的资产在 `LiveTalking/data/avatars/xianhu_v1/`（不入库，见 `.gitignore`）。`scripts/prepare_avatar_image.py` 保留作三视图静态形象的备选方案。
 
-**仍在推进**：克隆音色（本地 TTS 引擎替换 EdgeTTS）与可选的 Duix-Avatar 真实容器联调；编排脚本与不用 Docker 的渲染路径都已就绪（见第十节）。
+**仍在推进**：可选的 Duix-Avatar 真实容器联调；克隆音色与不用 Docker 的渲染路径都已就绪（见第十/十一节）。
 
 注意音色不是 mp4：`mp4` 是基座视频容器，克隆音色要的是音频（`.wav` 优先，`.m4a` 可转）。Duix-Avatar 把 10 秒视频拆成静音视频（`8383/easy/submit` 的 `video_url`）和音轨（`18180/v1/preprocess_and_tran` 的 `reference_audio`），一次提交同时得到形象与音色。
 
@@ -407,4 +408,51 @@ python scripts/offline_musetalk.py --audio /tmp/已有配音.wav --out /tmp/out
 - `musetalk/utils/face_parsing/resnet.py` 的 `torch.load` 加 `weights_only=False`（`resnet18-5c106cde.pth` 是旧版 tar 格式，torch 2.6+ 默认拒绝）；
 - **必须用 `livetalking` 环境跑**（numpy 2.5.5），`genavatar.py` 生成的 `coords.pkl` / `mask_coords.pkl` 用 numpy 2.x 序列化，musetalk 环境的 numpy 1.23.5 会报 `No module named 'numpy._core'`；该环境只需额外装 `omegaconf`。
 
-目前配音用 EdgeTTS 占位；要换成团队女生的克隆音色，本地跑一个 TTS 引擎（fish-speech / CosyVoice / GPT-SoVITS）生成 wav 后用 `--audio` 传入即可，**同样不需要 Docker**。
+`--text` 默认用 EdgeTTS 占位；**换成团队女生的克隆音色**见第十一节：`python scripts/clone_voice.py --text "..." --out cloned.wav` 之后再 `python scripts/offline_musetalk.py --audio cloned.wav --out ...`，全程不用 Docker。
+
+## 十一、克隆音色（fish-speech 1.5，不用 Docker）
+
+离线短视频用团队女生的音色：本地跑 **fish-speech v1.5.1 零样本克隆**（10~30 秒参考音频即可，与 Duix-Avatar 内置的 TTS 同源），产出 wav 后交给 `offline_musetalk.py --audio` 渲染。全程不用 Docker。
+
+### 1. 准备（源码与权重放在仓库外）
+
+```bash
+git clone --depth 1 --branch v1.5.1 https://github.com/fishaudio/fish-speech.git ~/fish-speech
+cd ~/fish-speech && mkdir -p checkpoints/fish-speech-1.5
+# 从 hf-mirror 直连下载 5 个文件：model.pth(1.2G)、firefly-gan-...(180M)、
+# config.json、special_tokens.json、tokenizer.tiktoken
+for f in model.pth firefly-gan-vq-fsq-8x1024-21hz-generator.pth config.json special_tokens.json tokenizer.tiktoken; do
+  env -u http_proxy -u https_proxy aria2c -x 16 -s 16 -k 1M --user-agent='pip/25.2' \
+    -d checkpoints/fish-speech-1.5 -o "$f" "https://hf-mirror.com/fishaudio/fish-speech-1.5/resolve/main/$f"
+done
+```
+
+在 `livetalking` 环境补推理依赖（用 `--no-deps` 装 funasr，避免它降级 numpy/torch）：
+```bash
+pip install -i https://mirrors.aliyun.com/pypi/simple/ \
+  hydra-core natsort loguru pyrootutils 'einx[torch]==0.2.2' \
+  vector_quantize_pytorch==1.14.24 ormsgpack cachetools kui uvicorn \
+  opencc-python-reimplemented silero-vad pydub pytorch-lightning lightning \
+  loralib zstandard 'datasets==2.18.0' tensorboard rich wandb grpcio \
+  kaldiio torch_complex
+pip install --no-deps 'funasr==1.1.5'
+```
+
+### 2. 合成与渲染
+
+```bash
+# 文稿 → 克隆音色 wav（合规词表同源）
+FISH_SPEECH_DIR=~/fish-speech \
+  python scripts/clone_voice.py --text "大家好，这是东源仙湖茶。" --out /tmp/cloned.wav
+
+# 克隆 wav → 数字人口播 mp4
+python scripts/offline_musetalk.py --audio /tmp/cloned.wav --out /tmp/out
+```
+
+可外置：`FISH_SPEECH_DIR`、`DUIX_DATA_DIR`、`VOICE_REF_WAV`、`VOICE_REF_TEXT`、`WHISPER_DIR`、`FISH_DEVICE`。**实测**：20.2 秒参考音频做零样本克隆，生成 6.6 秒 / 44.1kHz wav（约 25 秒含模型加载，显存约 1.9 GB），渲染出 1280×720 / 25fps / h264+aac 的 6.64 秒口播 mp4。
+
+### 3. 参考文本与兼容注意
+
+- `references` 需要参考音频对应的文本。队友把准确转写填进 `data/音色/文本.txt` 后用 `VOICE_REF_TEXT` 传入最准；没给时脚本用本地 whisper-tiny 自动转写并缓存到 `assets/reference_text.txt`（**whisper-tiny 中文识别较差，会有繁体/错字，建议校准**）。
+- fish-speech v1.5.1 用的 `torchaudio.list_audio_backends()` 与 `torchaudio.load()` 在 torchaudio 2.9 已变（后者强制走 torchcodec）。`clone_voice.py` 里做了兼容 patch：用 `soundfile` 直接解码 bytes，不改外部源码。
+- 源码/权重/缓存都不入库（仓库外目录 + `.gitignore`），换机器按本节重跑即可。
