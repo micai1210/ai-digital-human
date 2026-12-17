@@ -30,6 +30,8 @@ FISH_DIR = Path(os.getenv('FISH_SPEECH_DIR', str(Path.home() / 'fish-speech')))
 DATA_DIR = Path(os.getenv('DUIX_DATA_DIR', str(Path.home() / 'duix_avatar_data')))
 REF_WAV = Path(os.getenv('VOICE_REF_WAV',
                          str(DATA_DIR / 'voice' / 'data' / 'origin_audio' / 'xianhu_voice.wav')))
+# 队友提供的参考文本（优先于自动转写）；为空时再退回 whisper 转写
+SUPPLIED_TEXT_FILE = ROOT / 'data' / '音色' / '文本.txt'
 REF_TEXT_FILE = ROOT / 'assets' / 'reference_text.txt'
 WHISPER_DIR = Path(os.getenv('WHISPER_DIR', str(ROOT / 'MuseTalk' / 'models' / 'whisper')))
 
@@ -50,9 +52,15 @@ def transcribe_reference() -> str:
 
 
 def get_ref_text() -> str:
+    # ① 环境变量覆盖 ② 队友给的 data/音色/文本.txt ③ 本地缓存 ④ whisper 兜底。
+    # 队友文本末尾偶尔会多带一个右引号/换行，去掉首尾空白与成对外的孤立引号
     text = os.getenv('VOICE_REF_TEXT')
+    if not text and SUPPLIED_TEXT_FILE.exists():
+        text = SUPPLIED_TEXT_FILE.read_text(encoding='utf-8')
     if text:
-        return text.strip()
+        text = text.strip().strip('”"')
+        if text:
+            return text
     if REF_TEXT_FILE.exists():
         return REF_TEXT_FILE.read_text(encoding='utf-8').strip()
     text = transcribe_reference()

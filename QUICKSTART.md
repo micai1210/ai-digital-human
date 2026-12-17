@@ -453,6 +453,6 @@ python scripts/offline_musetalk.py --audio /tmp/cloned.wav --out /tmp/out
 
 ### 3. 参考文本与兼容注意
 
-- `references` 需要参考音频对应的文本。队友把准确转写填进 `data/音色/文本.txt` 后用 `VOICE_REF_TEXT` 传入最准；没给时脚本用本地 whisper-tiny 自动转写并缓存到 `assets/reference_text.txt`（**whisper-tiny 中文识别较差，会有繁体/错字，建议校准**）。
+- `references` 需要参考音频对应的文本。脚本按 `VOICE_REF_TEXT` 环境变量 → `data/音色/文本.txt` → `assets/reference_text.txt` 缓存的顺序取值；都没有时才用本地 whisper-tiny 自动转写（**whisper-tiny 中文识别较差、会输出繁体错字，只能兜底**）。队友补好 `data/音色/文本.txt` 后无需设环境变量，直接重跑即可。
 - fish-speech v1.5.1 用的 `torchaudio.list_audio_backends()` 与 `torchaudio.load()` 在 torchaudio 2.9 已变（后者强制走 torchcodec）。`clone_voice.py` 里做了兼容 patch：用 `soundfile` 直接解码 bytes，不改外部源码。
 - 源码/权重/缓存都不入库（仓库外目录 + `.gitignore`），换机器按本节重跑即可。
