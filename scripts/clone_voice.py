@@ -70,13 +70,13 @@ def get_ref_text() -> str:
     return text
 
 
-def build_manager(device: str):
-    """加载一次模型，供批量合成复用（单次加载约 1~2 分钟）。"""
+def synthesize(text: str, out: Path, device: str):
     if not FISH_DIR.exists():
         raise SystemExit(f'找不到 fish-speech 源码 {FISH_DIR}，设置 FISH_SPEECH_DIR')
     sys.path.insert(0, str(FISH_DIR))
     os.chdir(FISH_DIR)  # checkpoint 路径与 pyrootutils 都相对源码根
 
+    import numpy as np
     import torchaudio
     # fish-speech v1.5.1 用的旧 API 在 torchaudio 2.9 已移除，补兼容实现：
     # 新 torchaudio.load 会强制走 torchcodec，这里用 soundfile 直接解码 bytes/文件
@@ -90,6 +90,7 @@ def build_manager(device: str):
         return torch.from_numpy(data.T.copy()), sr
 
     torchaudio.load = _load_audio
+    from fish_speech.utils.schema import ServeReferenceAudio, ServeTTSRequest
     from tools.server.model_manager import ModelManager
 
     ref_audio = REF_WAV.read_bytes()
@@ -103,13 +104,6 @@ def build_manager(device: str):
         decoder_checkpoint_path='checkpoints/fish-speech-1.5/firefly-gan-vq-fsq-8x1024-21hz-generator.pth',
         decoder_config_name='firefly_gan_vq',
     )
-    return manager, ref_audio, ref_text
-
-
-def synth_one(manager, ref_audio: bytes, ref_text: str, text: str, out: Path):
-    import numpy as np
-    from fish_speech.utils.schema import ServeReferenceAudio, ServeTTSRequest
-
     req = ServeTTSRequest(
         text=text, format='wav', streaming=False,
         references=[ServeReferenceAudio(audio=ref_audio, text=ref_text)],
@@ -135,42 +129,13 @@ def synth_one(manager, ref_audio: bytes, ref_text: str, text: str, out: Path):
     print('克隆音色音频已输出:', out, f'{len(pcm) / sample_rate:.1f}s @ {sample_rate}Hz')
 
 
-def synthesize(text: str, out: Path, device: str):
-    manager, ref_audio, ref_text = build_manager(device)
-    synth_one(manager, ref_audio, ref_text, text, out)
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--text', help='口播文稿')
-    parser.add_argument('--file', help='文稿文件，每行一条；配 --outdir 时全部合成')
+    parser.add_argument('--file', help='文稿文件，每行一条（暂只处理第一行）')
     parser.add_argument('--out', default=str(ROOT / 'assets' / 'cloned_voice.wav'))
-    parser.add_argument('--outdir', help='批量输出目录，文件名 000.wav / 001.wav ...')
     parser.add_argument('--device', default=os.getenv('FISH_DEVICE', 'cuda'))
     args = parser.parse_args()
-
-    if args.outdir:
-        if not args.file:
-            raise SystemExit('批量模式需要 --file 提供文稿（每行一条）')
-        lines = [ln.strip() for ln in Path(args.file).read_text(encoding='utf-8').splitlines()
-                 if ln.strip()]
-        if not lines:
-            raise SystemExit('文稿文件为空')
-        manager, ref_audio, ref_text = build_manager(args.device)
-        outdir = Path(args.outdir)
-        outdir.mkdir(parents=True, exist_ok=True)
-        manifest = []
-        for i, raw in enumerate(lines):
-            clean, hits = sanitize(raw)
-            log_compliance(hits, 'offline_voice')
-            out = outdir / f'{i:03d}.wav'
-            print(f'[{i + 1}/{len(lines)}] {clean}')
-            synth_one(manager, ref_audio, ref_text, clean, out)
-            manifest.append(f'{out.name}\t{clean}')
-        (outdir / 'manifest.tsv').write_text('\n'.join(manifest) + '\n', encoding='utf-8')
-        print('清单已输出:', outdir / 'manifest.tsv')
-        return
-
     raw = args.text
     if args.file and not raw:
         raw = Path(args.file).read_text(encoding='utf-8').splitlines()[0]
